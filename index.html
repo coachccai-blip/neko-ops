@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<meta name="description" content="NEKO OPS — jeu d'infiltration top-down. Un chat agent secret, 10 niveaux, patrouilles, cônes de vision et grenades IEM.">
+<title>NEKO OPS</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0f14'/%3E%3Cpath d='M18 26 L14 12 L27 20 Z M46 26 L50 12 L37 20 Z' fill='%23e8c39e'/%3E%3Ccircle cx='32' cy='34' r='16' fill='%23e8c39e'/%3E%3Crect x='14' y='28' width='36' height='7' rx='3' fill='%23c0392b'/%3E%3Ccircle cx='25' cy='42' r='3' fill='%230b0f14'/%3E%3Ccircle cx='39' cy='42' r='3' fill='%230b0f14'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="game" aria-label="Zone de jeu NEKO OPS"></canvas>
+
+  <!-- ============ HUD ============ -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="hud-left">
+        <div id="alertBadge" class="badge state-calm"><span class="dot"></span><span id="alertText">INFILTRATION</span></div>
+        <div id="objective" class="objective">Objectif : récupérer le document</div>
+      </div>
+      <div class="hud-right">
+        <div id="levelTag" class="level-tag">01 · CAMP D'ENTRAÎNEMENT</div>
+        <div class="hud-stats">
+          <div class="stat" id="empStat" title="Grenades IEM"><span class="ico">⚡</span><span id="empCount">3</span></div>
+          <div class="stat" id="postureStat" title="Posture"><span class="ico" id="postureIco">🧍</span><span id="postureText">DEBOUT</span></div>
+          <button id="btnPause" class="icon-btn" aria-label="Pause">⏸</button>
+        </div>
+      </div>
+    </div>
+    <div id="toast" class="toast"></div>
+    <div id="tutorial" class="tutorial hidden"></div>
+  </div>
+
+  <!-- ============ CONTRÔLES TACTILES ============ -->
+  <div id="touch" class="hidden">
+    <div id="stickZone" class="stick-zone">
+      <div id="stickBase" class="stick-base"><div id="stickKnob" class="stick-knob"></div></div>
+    </div>
+    <div class="btn-cluster">
+      <button id="tSprint" class="tbtn sprint" aria-label="Sprint">⏩</button>
+      <button id="tPosture" class="tbtn posture" aria-label="Posture">🧎</button>
+      <button id="tAction" class="tbtn action" aria-label="Action"><span id="tActionIco">✋</span></button>
+      <button id="tEmp" class="tbtn emp" aria-label="Grenade IEM">⚡<span id="tEmpCount">3</span></button>
+    </div>
+  </div>
+
+  <!-- ============ MENUS ============ -->
+  <div id="overlay" class="overlay">
+    <!-- Titre -->
+    <section id="scr-title" class="screen">
+      <div class="title-art">
+        <div class="cat-mark" aria-hidden="true">
+          <svg viewBox="0 0 120 120" width="112" height="112">
+            <path d="M28 48 L20 16 L48 34 Z M92 48 L100 16 L72 34 Z" fill="#e8c39e"/>
+            <path d="M32 44 L27 26 L44 37 Z M88 44 L93 26 L76 37 Z" fill="#c98d6b"/>
+            <circle cx="60" cy="64" r="32" fill="#e8c39e"/>
+            <rect x="26" y="52" width="68" height="12" rx="5" fill="#c0392b"/>
+            <path d="M26 58 h68" stroke="#8e2a1f" stroke-width="2"/>
+            <circle cx="47" cy="76" r="5.5" fill="#12181f"/><circle cx="73" cy="76" r="5.5" fill="#12181f"/>
+            <circle cx="48.8" cy="74.2" r="1.8" fill="#fff"/><circle cx="74.8" cy="74.2" r="1.8" fill="#fff"/>
+            <path d="M60 86 l-5 4 h10 z" fill="#c0392b"/>
+          </svg>
+        </div>
+        <h1>NEKO<span>OPS</span></h1>
+        <p class="tagline">Infiltration top-down · Un chat opérateur des forces spéciales</p>
+      </div>
+      <div class="menu">
+        <button id="btnPlay" class="primary">MISSION</button>
+        <button id="btnLevels">SÉLECTION DE NIVEAU</button>
+        <button id="btnHowto">CONTRÔLES &amp; MÉCANIQUES</button>
+      </div>
+      <p class="footnote">Clavier/manette · Tactile · <span id="bestTag"></span></p>
+    </section>
+
+    <!-- Sélection de niveau -->
+    <section id="scr-levels" class="screen hidden">
+      <h2>SÉLECTION DE NIVEAU</h2>
+      <div id="levelGrid" class="level-grid"></div>
+      <div class="menu"><button class="back" data-back>RETOUR</button></div>
+    </section>
+
+    <!-- Aide -->
+    <section id="scr-howto" class="screen hidden">
+      <h2>CONTRÔLES &amp; MÉCANIQUES</h2>
+      <div class="howto">
+        <div class="col">
+          <h3>PC</h3>
+          <ul class="keys">
+            <li><b>ZQSD / WASD / ←↑↓→</b> Déplacement 8 directions</li>
+            <li><b>Maj</b> Sprint (bruit maximal)</li>
+            <li><b>C</b> Accroupi · <b>X</b> Allongé · <b>Espace</b> Debout</li>
+            <li><b>E</b> Action contextuelle (assommer / ramasser / taper au mur / casier)</li>
+            <li><b>Clic droit maintenu</b> ou <b>F</b> Viser la grenade IEM, relâcher pour lancer</li>
+            <li><b>R</b> Recommencer au checkpoint · <b>Échap</b> Pause</li>
+          </ul>
+          <h3>Manette</h3>
+          <ul class="keys">
+            <li><b>Stick gauche</b> Déplacement · <b>L3/LB</b> Sprint</li>
+            <li><b>A</b> Posture (appui court accroupi, long allongé) · <b>B</b> Debout</li>
+            <li><b>X</b> Action · <b>RT</b> + <b>stick droit</b> Viser IEM</li>
+          </ul>
+        </div>
+        <div class="col">
+          <h3>Mécaniques clés</h3>
+          <ul class="mech">
+            <li><span class="tag posture">Postures</span> Debout 100 % (bruyant) · Accroupi 60 % (se cache derrière les caisses basses) · Allongé 30 % (passe sous les conduits, invisible dans les hautes herbes)</li>
+            <li><span class="tag vision">Vision</span> Les cônes remplissent une jauge de suspicion : <b>?</b> puis <b>!</b>. Distance, posture, lumière et ombre modifient la vitesse.</li>
+            <li><span class="tag noise">Ouïe</span> Chaque pas propage une onde. Taper sur un mur attire le garde le plus proche : la diversion est une arme.</li>
+            <li><span class="tag trace">Traces</span> Neige et boue enregistrent vos pas. Les gardes les suivent — à vous de les piéger.</li>
+            <li><span class="tag emp">IEM</span> 3 par niveau. Neutralise caméras, portails et projecteurs pendant 10 s. L'impact fait du bruit.</li>
+            <li><span class="tag alert">Alerte</span> Repéré ≠ perdu : rompez le contact, cachez-vous, attendez la fin de la recherche. Vous n'êtes capturé qu'au contact.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="menu"><button class="back" data-back>RETOUR</button></div>
+    </section>
+
+    <!-- Briefing -->
+    <section id="scr-brief" class="screen hidden">
+      <div class="brief-head"><span id="briefNum">01</span><h2 id="briefName">CAMP D'ENTRAÎNEMENT</h2></div>
+      <p id="briefText" class="brief-text"></p>
+      <ul id="briefObjectives" class="brief-obj"></ul>
+      <div class="menu">
+        <button id="btnStart" class="primary">INFILTRATION</button>
+        <button class="back" data-back>RETOUR</button>
+      </div>
+    </section>
+
+    <!-- Pause -->
+    <section id="scr-pause" class="screen hidden">
+      <h2>PAUSE</h2>
+      <div id="pauseInfo" class="pause-info"></div>
+      <div class="menu">
+        <button id="btnResume" class="primary">REPRENDRE</button>
+        <button id="btnRestart">RECOMMENCER LE NIVEAU</button>
+        <button id="btnSound">SON : ON</button>
+        <button id="btnQuit">QUITTER LA MISSION</button>
+      </div>
+    </section>
+
+    <!-- Capturé -->
+    <section id="scr-caught" class="screen hidden">
+      <h2 class="danger">CAPTURÉ</h2>
+      <p id="caughtReason" class="brief-text"></p>
+      <div class="menu">
+        <button id="btnRetry" class="primary">REPRENDRE AU CHECKPOINT</button>
+        <button id="btnRestart2">RECOMMENCER LE NIVEAU</button>
+        <button id="btnQuit2">QUITTER</button>
+      </div>
+    </section>
+
+    <!-- Réussite -->
+    <section id="scr-win" class="screen hidden">
+      <h2 class="success">EXFILTRATION RÉUSSIE</h2>
+      <div id="winStats" class="win-stats"></div>
+      <div id="winRank" class="rank"></div>
+      <div class="menu">
+        <button id="btnNext" class="primary">NIVEAU SUIVANT</button>
+        <button id="btnReplay">REJOUER</button>
+        <button id="btnQuit3">MENU</button>
+      </div>
+    </section>
+
+    <!-- Fin de jeu -->
+    <section id="scr-end" class="screen hidden">
+      <h2 class="success">MISSION ACCOMPLIE</h2>
+      <p class="brief-text">Les dix installations sont tombées. Le QG a perdu ses secrets sans jamais voir passer l'ombre d'un chat.</p>
+      <div id="endStats" class="win-stats"></div>
+      <div class="menu"><button id="btnEndMenu" class="primary">MENU PRINCIPAL</button></div>
+    </section>
+  </div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

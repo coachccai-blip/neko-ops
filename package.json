@@ -1,0 +1,13 @@
+{
+  "name": "neko-ops",
+  "version": "1.0.0",
+  "description": "NEKO OPS — jeu d'infiltration top-down (chat opérateur), jouable au clavier, à la manette et au tactile.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node tools/validate-levels.mjs",
+    "print": "node tools/validate-levels.mjs --print",
+    "start": "python3 -m http.server 8080"
+  },
+  "license": "MIT"
+}

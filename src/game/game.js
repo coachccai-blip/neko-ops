@@ -1,0 +1,352 @@
+// Machine à états du jeu, HUD et boucle principale.
+import { Input, initInput, updateInput, aimFromPointer } from '../core/input.js';
+import { Audio } from '../core/audio.js';
+import { storage, clamp, fmtTime } from '../core/util.js';
+import { World, ALERT } from './world.js';
+import { Renderer } from './render.js';
+import { LEVELS, LEVEL_COUNT } from './levels.js';
+import { POSTURE, POSTURE_DATA } from './player.js';
+import { STATE } from './guard.js';
+import { TILE } from './tiles.js';
+
+const SCREENS = ['title', 'levels', 'howto', 'brief', 'pause', 'caught', 'win', 'end'];
+const SAVE_KEY = 'nekoops.progress.v1';
+
+const ALERT_LABEL = {
+  [ALERT.CALM]: ['INFILTRATION', 'state-calm'],
+  [ALERT.SUSPECT]: ['SUSPICION', 'state-suspect'],
+  [ALERT.ALERT]: ['ALERTE', 'state-alert'],
+  [ALERT.SEARCH]: ['RECHERCHE', 'state-search'],
+};
+
+export class Game {
+  constructor() {
+    this.canvas = document.getElementById('game');
+    this.renderer = new Renderer(this.canvas);
+    initInput(this.canvas);
+
+    this.el = {
+      overlay: document.getElementById('overlay'),
+      hud: document.getElementById('hud'),
+      touch: document.getElementById('touch'),
+      alertBadge: document.getElementById('alertBadge'),
+      alertText: document.getElementById('alertText'),
+      objective: document.getElementById('objective'),
+      levelTag: document.getElementById('levelTag'),
+      empCount: document.getElementById('empCount'),
+      empStat: document.getElementById('empStat'),
+      postureIco: document.getElementById('postureIco'),
+      postureText: document.getElementById('postureText'),
+      toast: document.getElementById('toast'),
+      tutorial: document.getElementById('tutorial'),
+      tActionIco: document.getElementById('tActionIco'),
+      tEmpCount: document.getElementById('tEmpCount'),
+      levelGrid: document.getElementById('levelGrid'),
+    };
+
+    this.progress = storage.get(SAVE_KEY, { unlocked: 1, ranks: {} });
+    this.state = 'title';
+    this.world = null;
+    this.selectedLevel = 0;
+    this.lastAim = { dx: 1, dy: 0, power: 1 };
+    this.toastTimer = 0;
+
+    this.bindMenus();
+    this.showScreen('title');
+    this.buildLevelGrid();
+    this.updateBestTag();
+
+    this.last = performance.now();
+    requestAnimationFrame(this.frame.bind(this));
+  }
+
+  /* ----------------------------- Menus ----------------------------- */
+  bindMenus() {
+    const on = (id, fn) => document.getElementById(id).addEventListener('click', () => { Audio.resume(); Audio.ui(); fn(); });
+
+    on('btnPlay', () => { this.selectedLevel = Math.min(this.progress.unlocked - 1, LEVEL_COUNT - 1); this.showBrief(); });
+    on('btnLevels', () => { this.buildLevelGrid(); this.showScreen('levels'); });
+    on('btnHowto', () => this.showScreen('howto'));
+    on('btnStart', () => this.startLevel(this.selectedLevel));
+    on('btnResume', () => this.resume());
+    on('btnRestart', () => this.startLevel(this.world.levelIndex));
+    on('btnRestart2', () => this.startLevel(this.world.levelIndex));
+    on('btnRetry', () => this.retryCheckpoint());
+    on('btnReplay', () => this.startLevel(this.world.levelIndex));
+    on('btnNext', () => {
+      const next = this.world.levelIndex + 1;
+      if (next >= LEVEL_COUNT) { this.showEnd(); return; }
+      this.selectedLevel = next; this.showBrief();
+    });
+    on('btnQuit', () => this.toTitle());
+    on('btnQuit2', () => this.toTitle());
+    on('btnQuit3', () => this.toTitle());
+    on('btnEndMenu', () => this.toTitle());
+    on('btnSound', () => {
+      const enabled = Audio.toggle();
+      document.getElementById('btnSound').textContent = `SON : ${enabled ? 'ON' : 'OFF'}`;
+    });
+    for (const b of document.querySelectorAll('[data-back]')) {
+      b.addEventListener('click', () => { Audio.ui(); this.state === 'brief' ? this.showScreen('levels') : this.showScreen('title'); });
+    }
+  }
+
+  showScreen(name) {
+    this.state = name;
+    for (const s of SCREENS) document.getElementById('scr-' + s)?.classList.add('hidden');
+    if (name === 'play') {
+      this.el.overlay.classList.add('hidden');
+      this.el.hud.classList.remove('hidden');
+      this.el.touch.classList.remove('hidden');
+    } else {
+      this.el.overlay.classList.remove('hidden');
+      document.getElementById('scr-' + name)?.classList.remove('hidden');
+      this.el.hud.classList.add('hidden');
+      this.el.touch.classList.add('hidden');
+    }
+  }
+
+  toTitle() { this.world = null; this.buildLevelGrid(); this.updateBestTag(); this.showScreen('title'); }
+
+  buildLevelGrid() {
+    const grid = this.el.levelGrid;
+    grid.innerHTML = '';
+    LEVELS.forEach((lv, i) => {
+      const unlocked = i < this.progress.unlocked;
+      const b = document.createElement('button');
+      b.className = 'lvl' + (unlocked ? '' : ' locked');
+      const rank = this.progress.ranks[i];
+      b.innerHTML = `<div class="n">${String(i + 1).padStart(2, '0')}</div><div class="nm">${lv.name}</div>` +
+        (rank ? `<div class="rk">${rank}</div>` : unlocked ? '' : '<div class="done">🔒</div>');
+      if (unlocked) b.addEventListener('click', () => { Audio.resume(); Audio.ui(); this.selectedLevel = i; this.showBrief(); });
+      grid.appendChild(b);
+    });
+  }
+
+  updateBestTag() {
+    const done = Object.keys(this.progress.ranks).length;
+    document.getElementById('bestTag').textContent = done ? `${done}/${LEVEL_COUNT} niveaux réussis` : 'Nouvelle partie';
+  }
+
+  showBrief() {
+    const lv = LEVELS[this.selectedLevel];
+    document.getElementById('briefNum').textContent = String(this.selectedLevel + 1).padStart(2, '0');
+    document.getElementById('briefName').textContent = lv.name;
+    document.getElementById('briefText').textContent = lv.brief;
+    document.getElementById('briefObjectives').innerHTML = lv.objectives.map(o => `<li>${o}</li>`).join('');
+    this.showScreen('brief');
+  }
+
+  showEnd() {
+    const ranks = Object.values(this.progress.ranks);
+    document.getElementById('endStats').innerHTML =
+      `<div><b>${ranks.length}</b> niveaux terminés</div>` +
+      `<div>Rangs obtenus : <b>${ranks.join(' · ') || '—'}</b></div>`;
+    this.showScreen('end');
+  }
+
+  /* ---------------------------- Partie ---------------------------- */
+  startLevel(index, checkpoint = null) {
+    Audio.resume();
+    this.world = new World(index, checkpoint, {
+      onToast: t => this.toast(t),
+      onHint: t => this.hint(t),
+      onCaught: () => this.onCaught(),
+      onWin: stats => this.onWin(stats),
+    });
+    this.hintShown = null;
+    this.el.tutorial.classList.add('hidden');
+    this.el.levelTag.textContent = `${String(index + 1).padStart(2, '0')} · ${LEVELS[index].name}`;
+    this.showScreen('play');
+    this.syncHud(true);
+    if (!checkpoint) this.world.fireHint('start');
+  }
+
+  retryCheckpoint() {
+    const cp = this.world.checkpoint;
+    this.startLevel(this.world.levelIndex, cp);
+    this.toast(`Reprise ${cp.label}.`);
+  }
+
+  pause() {
+    if (this.state !== 'play') return;
+    const w = this.world;
+    document.getElementById('pauseInfo').innerHTML =
+      `<div>${LEVELS[w.levelIndex].name}</div>` +
+      `<div>Temps : <b>${fmtTime(w.stats.time)}</b> · Détections : <b>${w.stats.detections}</b></div>` +
+      `<div>IEM utilisées : <b>${w.stats.empUsed}</b> · Assommages : <b>${w.stats.knockouts}</b></div>`;
+    document.getElementById('btnSound').textContent = `SON : ${Audio.enabled ? 'ON' : 'OFF'}`;
+    this.showScreen('pause');
+  }
+
+  resume() { if (this.world) this.showScreen('play'); }
+
+  onCaught() {
+    const w = this.world;
+    document.getElementById('caughtReason').textContent =
+      `Un garde vous a rattrapé après ${w.stats.detections} détection(s). Vous reprenez au dernier point de contrôle : ${w.checkpoint.label}.`;
+    setTimeout(() => this.showScreen('caught'), 700);
+  }
+
+  onWin(stats) {
+    const idx = this.world.levelIndex;
+    const rank = computeRank(stats, LEVELS[idx]);
+    const prev = this.progress.ranks[idx];
+    if (!prev || RANK_ORDER.indexOf(rank) < RANK_ORDER.indexOf(prev)) this.progress.ranks[idx] = rank;
+    this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(idx + 2, LEVEL_COUNT));
+    storage.set(SAVE_KEY, this.progress);
+
+    document.getElementById('winStats').innerHTML =
+      `<div>Temps : <b>${fmtTime(stats.time)}</b></div>` +
+      `<div>Détections : <b>${stats.detections}</b> · Assommages : <b>${stats.knockouts}</b></div>` +
+      `<div>IEM utilisées : <b>${stats.empUsed}</b></div>` +
+      (stats.detections === 0 ? '<div style="color:#3fbf7f">Infiltration parfaite : jamais repéré.</div>' : '');
+    document.getElementById('winRank').textContent = rank;
+    document.getElementById('btnNext').textContent = idx + 1 >= LEVEL_COUNT ? 'FIN DE CAMPAGNE' : 'NIVEAU SUIVANT';
+    setTimeout(() => this.showScreen('win'), 600);
+  }
+
+  /* ------------------------------ HUD ------------------------------ */
+  toast(text) {
+    this.el.toast.innerHTML = text;
+    this.el.toast.classList.add('show');
+    this.toastTimer = 3.2;
+  }
+
+  hint(text) {
+    this.el.tutorial.innerHTML = text;
+    this.el.tutorial.classList.remove('hidden');
+    this.hintTimer = 8;
+  }
+
+  syncHud(force) {
+    const w = this.world;
+    if (!w) return;
+    const [label, cls] = ALERT_LABEL[w.alertState];
+    if (this.lastAlertCls !== cls) {
+      this.el.alertBadge.className = 'badge ' + cls;
+      this.el.alertText.textContent = label;
+      this.lastAlertCls = cls;
+    }
+    const obj = w.player.hasDoc ? "Objectif : rejoindre la zone d'exfiltration" : 'Objectif : récupérer le document';
+    if (this.lastObj !== obj) { this.el.objective.textContent = obj; this.lastObj = obj; }
+
+    if (force || this.lastEmp !== w.player.emp) {
+      this.el.empCount.textContent = w.player.emp;
+      this.el.tEmpCount.textContent = w.player.emp;
+      this.el.empStat.classList.toggle('empty', w.player.emp === 0);
+      this.lastEmp = w.player.emp;
+    }
+    if (force || this.lastPosture !== w.player.posture) {
+      const d = POSTURE_DATA[w.player.posture];
+      this.el.postureIco.textContent = d.icon;
+      this.el.postureText.textContent = d.name;
+      this.lastPosture = w.player.posture;
+    }
+    const act = w.contextAction();
+    const ico = act ? ({ pickup: '📄', knockout: '💤', knock: '✊', hide: '🚪', unhide: '🚪' })[act.type] : '✋';
+    if (this.lastActIco !== ico) { this.el.tActionIco.textContent = ico; this.lastActIco = ico; }
+  }
+
+  /* ----------------------------- Boucle ----------------------------- */
+  frame(now) {
+    const dt = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    updateInput();
+
+    if (this.state === 'play' && this.world) {
+      this.handleGameInput(dt);
+      this.world.update(dt, Input);
+      this.renderer.update(dt, this.world);
+      this.contextualHints();
+      this.syncHud(false);
+    } else if (this.world && (this.state === 'caught' || this.state === 'win')) {
+      this.world.update(dt, { move: { x: 0, y: 0 }, sprint: false });
+      this.renderer.update(dt, this.world);
+    }
+
+    if (this.world) this.renderer.draw(this.world, this.aimState);
+
+    // Minuteries d'affichage
+    if (this.toastTimer > 0) {
+      this.toastTimer -= dt;
+      if (this.toastTimer <= 0) this.el.toast.classList.remove('show');
+    }
+    if (this.hintTimer > 0) {
+      this.hintTimer -= dt;
+      if (this.hintTimer <= 0) this.el.tutorial.classList.add('hidden');
+    }
+
+    // Pause accessible depuis toutes les vues de jeu
+    if (Input.take('pause')) {
+      Audio.resume();
+      if (this.state === 'play') this.pause();
+      else if (this.state === 'pause') this.resume();
+    }
+
+    requestAnimationFrame(this.frame.bind(this));
+  }
+
+  handleGameInput(dt) {
+    const w = this.world, p = w.player;
+
+    if (Input.take('crouch')) p.setPosture(p.posture === POSTURE.CROUCH ? POSTURE.STAND : POSTURE.CROUCH, w);
+    if (Input.take('prone')) p.setPosture(p.posture === POSTURE.PRONE ? POSTURE.STAND : POSTURE.PRONE, w);
+    if (Input.take('stand')) p.setPosture(POSTURE.STAND, w);
+    if (Input.take('cyclePosture')) p.cyclePosture(w);
+    if (Input.take('action')) w.doAction();
+    if (Input.take('restart')) { this.retryCheckpoint(); return; }
+
+    p.sprint = Input.sprint;
+
+    // Visée de la grenade IEM
+    if (Input.aim.active && p.emp > 0) {
+      let aim;
+      if (Input.usingTouch || Input._padAim) aim = { dx: Input.aim.dx, dy: Input.aim.dy, power: Input.aim.power };
+      else {
+        const s = this.renderer.worldToScreen(p.x, p.y);
+        aim = aimFromPointer(s.x, s.y);
+      }
+      this.lastAim = aim;
+      this.aimState = { active: true, ...aim };
+    } else {
+      this.aimState = { active: false };
+    }
+    if (Input.take('throw')) {
+      const a = this.lastAim;
+      if (a) w.throwEmp(a.dx, a.dy, a.power);
+    }
+  }
+
+  /** Indices contextuels : ils n'apparaissent qu'une fois, au bon moment. */
+  contextualHints() {
+    const w = this.world;
+    if (w.maxSuspicion() > 0.3) w.fireHint('seen');
+    const act = w.contextAction();
+    if (act && act.type === 'knockout') w.fireHint('nearGuardBack');
+    if (w.guards.some(g => g.reason === 'traces')) w.fireHint('trackSpotted');
+    for (const g of w.gates) {
+      const d = Math.hypot(g.x - w.player.x, g.y - w.player.y);
+      if (d < TILE * 3) { w.fireHint('nearGate'); break; }
+    }
+    if (w.guards.filter(g => !g.isDown && Math.hypot(g.x - w.player.x, g.y - w.player.y) < TILE * 7).length >= 2) {
+      w.fireHint('pair');
+    }
+  }
+}
+
+const RANK_ORDER = ['S', 'A', 'B', 'C'];
+
+/** Rang : discrétion d'abord, rapidité ensuite (hors périmètre V1 du brief, offert en bonus). */
+function computeRank(stats, level) {
+  const par = 150 + (level.guards?.length || 3) * 22;
+  let score = 100;
+  score -= stats.detections * 28;
+  score -= stats.knockouts * 6;
+  score -= Math.max(0, stats.time - par) * 0.12;
+  score -= stats.empUsed * 3;
+  if (score >= 92) return 'S';
+  if (score >= 74) return 'A';
+  if (score >= 52) return 'B';
+  return 'C';
+}
