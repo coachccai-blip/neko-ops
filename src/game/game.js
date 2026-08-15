@@ -40,6 +40,7 @@ export class Game {
       toast: document.getElementById('toast'),
       tutorial: document.getElementById('tutorial'),
       tActionIco: document.getElementById('tActionIco'),
+      tPostureIco: document.getElementById('tPostureIco'),
       tEmpCount: document.getElementById('tEmpCount'),
       levelGrid: document.getElementById('levelGrid'),
     };
@@ -151,7 +152,7 @@ export class Game {
     this.world = new World(index, checkpoint, {
       onToast: t => this.toast(t),
       onHint: t => this.hint(t),
-      onCaught: () => this.onCaught(),
+      onCaught: (reason) => this.onCaught(reason),
       onWin: stats => this.onWin(stats),
     });
     this.hintShown = null;
@@ -181,11 +182,16 @@ export class Game {
 
   resume() { if (this.world) this.showScreen('play'); }
 
-  onCaught() {
+  onCaught(reason) {
     const w = this.world;
+    const cause = reason === 'net'
+      ? 'Un filet vous a immobilisé : la mission est perdue.'
+      : `Un garde vous a rattrapé au contact après ${w.stats.detections} détection(s).`;
     document.getElementById('caughtReason').textContent =
-      `Un garde vous a rattrapé après ${w.stats.detections} détection(s). Vous reprenez au dernier point de contrôle : ${w.checkpoint.label}.`;
-    setTimeout(() => this.showScreen('caught'), 700);
+      `${cause} Vous devez recommencer — au dernier point de contrôle (${w.checkpoint.label}) ou depuis le début du niveau.`;
+    document.getElementById('caughtTitle').textContent = reason === 'net' ? 'PRIS AU FILET' : 'CAPTURÉ';
+    // Si le joueur a déjà relancé une partie entre-temps, l'écran ne doit pas s'imposer.
+    setTimeout(() => { if (this.world === w && w.playerCaught) this.showScreen('caught'); }, 800);
   }
 
   onWin(stats) {
@@ -203,7 +209,8 @@ export class Game {
       (stats.detections === 0 ? '<div style="color:#3fbf7f">Infiltration parfaite : jamais repéré.</div>' : '');
     document.getElementById('winRank').textContent = rank;
     document.getElementById('btnNext').textContent = idx + 1 >= LEVEL_COUNT ? 'FIN DE CAMPAGNE' : 'NIVEAU SUIVANT';
-    setTimeout(() => this.showScreen('win'), 600);
+    const w = this.world;
+    setTimeout(() => { if (this.world === w && w.won) this.showScreen('win'); }, 600);
   }
 
   /* ------------------------------ HUD ------------------------------ */
@@ -222,11 +229,13 @@ export class Game {
   syncHud(force) {
     const w = this.world;
     if (!w) return;
-    const [label, cls] = ALERT_LABEL[w.alertState];
-    if (this.lastAlertCls !== cls) {
+    let [label, cls] = ALERT_LABEL[w.alertState];
+    if (w.anyTracking && w.alertState === ALERT.SUSPECT) label = 'PISTAGE';
+    if (this.lastAlertCls !== cls || this.lastAlertLabel !== label) {
       this.el.alertBadge.className = 'badge ' + cls;
       this.el.alertText.textContent = label;
       this.lastAlertCls = cls;
+      this.lastAlertLabel = label;
     }
     const obj = w.player.hasDoc ? "Objectif : rejoindre la zone d'exfiltration" : 'Objectif : récupérer le document';
     if (this.lastObj !== obj) { this.el.objective.textContent = obj; this.lastObj = obj; }
@@ -241,6 +250,9 @@ export class Game {
       const d = POSTURE_DATA[w.player.posture];
       this.el.postureIco.textContent = d.icon;
       this.el.postureText.textContent = d.name;
+      // Le bouton tactile montre la posture actuelle : appuyer dessus fait défiler
+      // debout → accroupi → allongé → debout.
+      this.el.tPostureIco.textContent = d.icon;
       this.lastPosture = w.player.posture;
     }
     const act = w.contextAction();

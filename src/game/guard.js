@@ -1,11 +1,25 @@
-// Garde : machine à états à quatre niveaux (patrouille, suspicion, alerte, recherche).
+// Garde : machine à états (patrouille, suspicion, pistage, alerte, recherche).
 import { clamp, dist, dist2, wrapAngle, angleDiff, approachAngle, rng } from '../core/util.js';
 import { TILE } from './tiles.js';
 import { Audio } from '../core/audio.js';
 
-export const STATE = { PATROL: 'patrol', SUSPICIOUS: 'suspicious', ALERT: 'alert', SEARCH: 'search', DOWN: 'down' };
+export const STATE = {
+  PATROL: 'patrol', SUSPICIOUS: 'suspicious', TRACKING: 'tracking',
+  ALERT: 'alert', SEARCH: 'search', DOWN: 'down',
+};
 
 const DEG = Math.PI / 180;
+
+/* ------------------------- Lanceur de filet -------------------------
+ * En alerte, les gardes tirent des filets lestés à longue portée. Le tir est
+ * télégraphié (le garde s'immobilise et met en joue) pour rester lisible et
+ * esquivable : le filet part vers la position visée au moment du tir. */
+export const NET = {
+  RANGE: 11.5 * TILE,
+  MIN_RANGE: 2.2 * TILE,
+  AIM_TIME: 0.75,       // durée de mise en joue avant le tir
+  COOLDOWN: [3.2, 5.0], // rechargement par garde
+};
 
 export class Guard {
   constructor(cfg, id, level) {
@@ -35,6 +49,7 @@ export class Guard {
     this.downTimer = 0;
     this.rand = rng(1337 + id * 7919 + level * 104729);
     this.scanPhase = this.rand() * 6.28;
+    this.scanBase = null;              // axe figé du balayage sur place
     this.hardened = false;
     this.alertMemory = 0;
     this.exclaimT = 0;
@@ -42,6 +57,16 @@ export class Guard {
     this.searchSpots = null;
     this.homeAngle = this.angle;
     this.wokeAt = 0;
+    // Pistage des empreintes
+    this.trailSeq = -1;
+    this.trailPoint = null;
+    this.examineT = 0;
+    this.trailSteps = 0;
+    // Lanceur de filet
+    this.netCd = 1.2;
+    this.netAim = 0;
+    this.netHold = false;
+    this.netJam = 0;
   }
 
   get height() { return this.state === STATE.DOWN ? 0 : 2; }
@@ -53,6 +78,9 @@ export class Guard {
     this.route = null;
     this.downTimer = permanent ? Infinity : duration;
     this.discovered = false;
+    this.netAim = 0;
+    this.netHold = false;
+    this.trailPoint = null;
   }
 
   /* ----------------------------- Boucle ----------------------------- */
@@ -73,10 +101,14 @@ export class Guard {
     }
 
     this.perceive(dt, world);
+    if (this.netJam > 0) this.netJam -= dt;
+    if (this.state === STATE.ALERT) this.tryNet(dt, world);
+    else { this.netAim = 0; this.netHold = false; }
 
     switch (this.state) {
       case STATE.PATROL: this.doPatrol(dt, world); break;
       case STATE.SUSPICIOUS: this.doSuspicious(dt, world); break;
+      case STATE.TRACKING: this.doTracking(dt, world); break;
       case STATE.ALERT: this.doAlert(dt, world); break;
       case STATE.SEARCH: this.doSearch(dt, world); break;
     }
@@ -141,18 +173,107 @@ export class Guard {
       }
     }
 
-    // Traces de pas au sol
-    if (world.time - this.lastFootprintT > 3.5 && this.state !== STATE.ALERT) {
-      const fp = world.nearestFreshFootprint(this.x, this.y, TILE * 1.9);
+    // Traces de pas au sol : le garde remonte réellement la piste, empreinte
+    // après empreinte, dans le sens du déplacement.
+    if (this.state !== STATE.ALERT && this.state !== STATE.TRACKING && world.time - this.lastFootprintT > 4) {
+      const fp = world.nearestFreshFootprint(this.x, this.y, TILE * 2.1);
       if (fp && this.canSee(fp.x, fp.y, 0, world)) {
         this.lastFootprintT = world.time;
-        // Le garde suit la trace dans le sens du déplacement
-        const ahead = { x: fp.x + Math.cos(fp.a) * TILE * 4.5, y: fp.y + Math.sin(fp.a) * TILE * 4.5 };
-        const snapped = world.grid.snap(ahead.x, ahead.y, 2);
-        this.investigate(snapped.x, snapped.y, world, 'traces');
-        world.toast('Un garde a repéré vos empreintes.');
+        this.startTracking(fp, world);
       }
     }
+  }
+
+  /* ------------------------- Pistage des traces ------------------------- */
+  startTracking(fp, world) {
+    if (this.state === STATE.ALERT) return;
+    this.state = STATE.TRACKING;
+    this.trailSeq = fp.seq;
+    this.trailPoint = { x: fp.x, y: fp.y };
+    this.trailSteps = 0;
+    this.route = null;
+    // Une trace de reptation est plus large : le garde s'arrête plus longtemps dessus.
+    this.examineT = fp.prone ? 1.2 : 0.6;
+    this.suspicion = Math.max(this.suspicion, 0.3);
+    this.reason = 'traces';
+    fp.tracked = true;
+    world.onTrailPickedUp(this, fp);
+  }
+
+  doTracking(dt, world) {
+    if (!this.trailPoint) { this.backToPatrol(world); return; }
+
+    const arrived = dist2(this.x, this.y, this.trailPoint.x, this.trailPoint.y) < (TILE * 0.62) ** 2;
+    if (!arrived) {
+      this.scanBase = null;
+      this.moveTowards(this.trailPoint.x, this.trailPoint.y, dt, world, this.speed * 1.15);
+      return;
+    }
+
+    // Le garde lit la trace avant d'enchaîner sur la suivante
+    if (this.examineT > 0) {
+      this.examineT -= dt;
+      this.scanInPlace(dt, 0.5, 2, 3);
+      return;
+    }
+
+    const next = world.nextFootprint(this.trailSeq, this.trailPoint.x, this.trailPoint.y, TILE * 3.4);
+    if (next) {
+      next.tracked = true;
+      this.trailSeq = next.seq;
+      this.trailPoint = { x: next.x, y: next.y };
+      this.examineT = next.prone ? 0.35 : 0;
+      this.trailSteps++;
+      this.route = null;
+      // Plus il remonte la piste, plus il est attentif.
+      this.suspicion = Math.min(0.75, this.suspicion + 0.02);
+      return;
+    }
+
+    // Fin de piste : la trace s'arrête ici, le garde fouille les environs.
+    this.state = STATE.SUSPICIOUS;
+    this.poi = { x: this.trailPoint.x, y: this.trailPoint.y };
+    this.timer = 3.4;
+    this.trailPoint = null;
+    this.route = null;
+    world.onTrailLost(this);
+  }
+
+  /* --------------------------- Lanceur de filet --------------------------- */
+  tryNet(dt, world) {
+    if (this.netJam > 0) { this.netAim = 0; this.netHold = false; return; }
+    const p = world.player;
+
+    if (this.netAim > 0) {
+      this.netAim -= dt;
+      this.netHold = true;                       // immobile pendant la mise en joue
+      this.faceTowards(p.x, p.y, dt, 6);
+      if (this.netAim <= 0) {
+        this.netHold = false;
+        if (this.hasNetShot(world) && world.canFireNet()) {
+          world.fireNet(this, p.x, p.y);
+          this.netCd = NET.COOLDOWN[0] + this.rand() * (NET.COOLDOWN[1] - NET.COOLDOWN[0]);
+        } else {
+          this.netCd = 1.1;                      // la cible s'est mise à couvert
+        }
+      }
+      return;
+    }
+
+    this.netCd -= dt;
+    if (this.netCd > 0) return;
+    if (!this.hasNetShot(world) || !world.canFireNet()) return;
+    this.netAim = NET.AIM_TIME;
+    this.netHold = true;
+    Audio.netAim();
+  }
+
+  hasNetShot(world) {
+    const p = world.player;
+    if (world.playerCaught || p.isFullyHidden(world)) return false;
+    const d2 = dist2(this.x, this.y, p.x, p.y);
+    if (d2 > NET.RANGE * NET.RANGE || d2 < NET.MIN_RANGE * NET.MIN_RANGE) return false;
+    return world.grid.lineOfSight(this.x, this.y, p.x, p.y, p.height);
   }
 
   canSee(tx, ty, targetHeight, world) {
@@ -180,6 +301,7 @@ export class Guard {
   investigate(x, y, world, reason) {
     if (this.state === STATE.ALERT) return;
     const already = this.poi && dist2(this.poi.x, this.poi.y, x, y) < (TILE * 1.5) ** 2;
+    if (this.state === STATE.TRACKING) this.trailPoint = null;   // un bruit prime sur la piste
     this.state = this.state === STATE.SEARCH ? STATE.SEARCH : STATE.SUSPICIOUS;
     this.poi = { x, y };
     this.timer = 3.6;
@@ -223,16 +345,28 @@ export class Guard {
     this.angle = approachAngle(this.angle, wrapAngle(this.homeAngle + sweep), dt * 2.2);
   }
 
+  /**
+   * Balayage du regard sur place. L'axe de balayage est figé au premier appel :
+   * osciller autour de l'angle courant intégrerait la rotation et ferait tourner
+   * le garde indéfiniment sur lui-même.
+   */
+  scanInPlace(dt, amplitude, speed, turnRate = 3.2) {
+    if (this.scanBase == null) this.scanBase = this.angle;
+    this.scanPhase += dt * speed;
+    const target = wrapAngle(this.scanBase + Math.sin(this.scanPhase) * amplitude);
+    this.angle = approachAngle(this.angle, target, dt * turnRate);
+  }
+
   doSuspicious(dt, world) {
     this.timer -= dt;
     if (!this.poi) { this.backToPatrol(world); return; }
     const arrived = dist2(this.x, this.y, this.poi.x, this.poi.y) < (TILE * 0.9) ** 2;
     if (!arrived && this.timer > 0.6) {
+      this.scanBase = null;
       this.moveTowards(this.poi.x, this.poi.y, dt, world, this.speed * 1.25);
     } else {
-      // Inspection sur place : balayage du regard plus large et plus rapide
-      this.scanPhase += dt * 2.4;
-      this.angle = approachAngle(this.angle, wrapAngle(this.angle + Math.sin(this.scanPhase) * 1.2), dt * 3.4);
+      // Inspection sur place : balayage plus large et plus rapide, autour d'un axe fixe
+      this.scanInPlace(dt, 1.15, 2.4, 3.4);
       this.timer -= dt * 0.8;
       if (this.timer <= -1.6) this.backToPatrol(world);
     }
@@ -242,13 +376,14 @@ export class Guard {
   doAlert(dt, world) {
     const lkp = world.lastKnownPos;
     if (!lkp) { this.state = STATE.SEARCH; this.timer = 6; return; }
+    if (this.netHold) return;                    // en joue : le garde ne bouge plus
     const target = this.lastSeenPoint && world.playerVisibleToSomeone ? this.lastSeenPoint : lkp;
     const arrived = dist2(this.x, this.y, target.x, target.y) < (TILE * 0.8) ** 2;
     if (!arrived) {
+      this.scanBase = null;
       this.moveTowards(target.x, target.y, dt, world, this.speed * 1.7);
     } else {
-      this.scanPhase += dt * 3.2;
-      this.angle = approachAngle(this.angle, wrapAngle(this.angle + Math.sin(this.scanPhase) * 1.4), dt * 4);
+      this.scanInPlace(dt, 1.35, 3.2, 4);
     }
   }
 
@@ -282,6 +417,9 @@ export class Guard {
     this.poi = null;
     this.route = null;
     this.searchSpots = null;
+    this.trailPoint = null;
+    this.netAim = 0;
+    this.netHold = false;
     this.suspicion = Math.min(this.suspicion, 0.2);
     // reprendre le point de patrouille le plus proche
     if (this.path.length > 1) {
@@ -327,6 +465,7 @@ export class Guard {
     this.x = res.x; this.y = res.y;
     this.angle = approachAngle(this.angle, Math.atan2(dy, dx), dt * 5.5);
     this.homeAngle = this.angle;
+    this.scanBase = null;
 
     // Bruit de pas des gardes (utile au joueur pour les localiser hors champ)
     this.stepT = (this.stepT || 0) + dt * (speed / 55);

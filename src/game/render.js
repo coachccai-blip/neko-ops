@@ -105,7 +105,9 @@ export class Renderer {
     this.drawBlocks(ctx, world, pal, view);
     this.drawDocument(ctx, world);
     this.drawGrenades(ctx, world);
+    this.drawNetAiming(ctx, world);
     this.drawGuards(ctx, world);
+    this.drawNets(ctx, world);
     this.drawPlayer(ctx, world);
     this.drawGrassOverlay(ctx, world, view);
     this.drawFx(ctx, world);
@@ -175,7 +177,8 @@ export class Renderer {
       ctx.save();
       ctx.translate(f.x, f.y);
       ctx.rotate(f.a);
-      ctx.fillStyle = `rgba(28,34,42,${a})`;
+      // Une empreinte déjà repérée par un garde vire à l'ambre : on voit la piste remontée.
+      ctx.fillStyle = f.tracked ? `rgba(240,180,41,${Math.min(0.85, a + 0.25)})` : `rgba(28,34,42,${a})`;
       if (f.prone) ctx.fillRect(-7, -4.5, 14, 9);
       else { ctx.beginPath(); ctx.ellipse(0, 0, 4.2, 2.6, 0, 0, TAU); ctx.fill(); }
       ctx.restore();
@@ -203,7 +206,8 @@ export class Renderer {
       if (g.isDown) continue;
       const color = g.state === STATE.ALERT ? [230, 70, 55]
         : g.state === STATE.SEARCH ? [255, 150, 70]
-          : g.suspicion > 0.25 ? [240, 180, 41] : [110, 170, 220];
+          : g.state === STATE.TRACKING ? [245, 165, 60]
+            : g.suspicion > 0.25 ? [240, 180, 41] : [110, 170, 220];
       this.cone(ctx, world, g.x, g.y, g.angle, g.fov, g.range, color, 0.16);
     }
     for (const c of world.cameras) {
@@ -384,6 +388,78 @@ export class Renderer {
     }
   }
 
+  /* ------------------------------ Filets ------------------------------ */
+
+  /** Mise en joue : ligne de tir télégraphiée, pour que l'esquive reste possible. */
+  drawNetAiming(ctx, world) {
+    const p = world.player;
+    for (const g of world.guards) {
+      if (g.isDown || g.netAim <= 0) continue;
+      const k = 1 - g.netAim / 0.75;                 // 0 → 1 pendant la mise en joue
+      const a = Math.atan2(p.y - g.y, p.x - g.x);
+      const d = world.grid.rayCast(g.x, g.y, a, 11.5 * TILE, 2);
+      ctx.save();
+      ctx.setLineDash([9, 7]);
+      ctx.lineDashOffset = -world.time * 30;
+      ctx.strokeStyle = `rgba(255,90,70,${0.35 + k * 0.5})`;
+      ctx.lineWidth = 1.6 + k * 1.4;
+      ctx.beginPath();
+      ctx.moveTo(g.x + Math.cos(a) * 14, g.y + Math.sin(a) * 14);
+      ctx.lineTo(g.x + Math.cos(a) * d, g.y + Math.sin(a) * d);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // réticule qui se resserre sur la cible
+      const r = lerp(20, 9, k);
+      ctx.strokeStyle = `rgba(255,110,80,${0.4 + k * 0.55})`;
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 4; i++) {
+        const s = i * Math.PI / 2 + Math.PI / 4;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, s - 0.4, s + 0.4);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  drawNets(ctx, world) {
+    for (const n of world.nets) {
+      ctx.save();
+      ctx.translate(n.x, n.y);
+      // ombre au sol
+      ctx.fillStyle = 'rgba(0,0,0,.25)';
+      ctx.beginPath(); ctx.ellipse(2, 3, 9, 5, 0, 0, TAU); ctx.fill();
+      ctx.rotate(n.spin);
+      // maille
+      ctx.strokeStyle = 'rgba(15,20,26,.55)';
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(0, 0, 11, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = 'rgba(240,248,255,.95)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(0, 0, 11, 0, TAU); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-11, 0); ctx.lineTo(11, 0);
+      ctx.moveTo(0, -11); ctx.lineTo(0, 11);
+      ctx.moveTo(-7.8, -7.8); ctx.lineTo(7.8, 7.8);
+      ctx.moveTo(-7.8, 7.8); ctx.lineTo(7.8, -7.8);
+      ctx.stroke();
+      // lests
+      ctx.fillStyle = '#e6eef6';
+      for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI / 2 + Math.PI / 4;
+        ctx.beginPath(); ctx.arc(Math.cos(a) * 11, Math.sin(a) * 11, 2.8, 0, TAU); ctx.fill();
+      }
+      ctx.restore();
+      // traînée
+      ctx.strokeStyle = 'rgba(220,235,250,.25)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(n.x - n.dx * 22, n.y - n.dy * 22);
+      ctx.lineTo(n.x, n.y);
+      ctx.stroke();
+    }
+  }
+
   /* ------------------------------ Gardes ------------------------------ */
   drawGuards(ctx, world) {
     for (const g of world.guards) {
@@ -405,10 +481,12 @@ export class Renderer {
         continue;
       }
 
-      const bodyColor = g.state === STATE.ALERT ? '#8f382c' : g.state === STATE.SEARCH ? '#7a5324' : '#39434f';
+      const bodyColor = g.state === STATE.ALERT ? '#8f382c'
+        : (g.state === STATE.SEARCH || g.state === STATE.TRACKING) ? '#7a5324' : '#39434f';
       const ring = g.state === STATE.ALERT ? 'rgba(224,80,63,.85)'
         : g.state === STATE.SEARCH ? 'rgba(255,150,70,.75)'
-          : g.suspicion > 0.25 ? 'rgba(240,180,41,.75)' : 'rgba(120,180,230,.55)';
+          : g.state === STATE.TRACKING ? 'rgba(245,165,60,.8)'
+            : g.suspicion > 0.25 ? 'rgba(240,180,41,.75)' : 'rgba(120,180,230,.55)';
       ctx.fillStyle = 'rgba(0,0,0,.35)';
       ctx.beginPath(); ctx.ellipse(2, 3, 13, 12, 0, 0, TAU); ctx.fill();
       ctx.strokeStyle = ring; ctx.lineWidth = 2.6;
@@ -553,6 +631,21 @@ export class Renderer {
           ctx.lineTo(f.x + Math.cos(a) * f.r * easeOutCubic(k) * 0.8, f.y + Math.sin(a) * f.r * easeOutCubic(k) * 0.8);
           ctx.stroke();
         }
+      } else if (f.type === 'netSplat') {
+        // filet retombé au sol, il s'estompe
+        const a = (1 - k) * 0.55;
+        ctx.strokeStyle = `rgba(225,235,245,${a})`;
+        ctx.lineWidth = 1.4;
+        const r = 15;
+        ctx.beginPath(); ctx.ellipse(f.x, f.y, r, r * 0.72, 0, 0, TAU); ctx.stroke();
+        ctx.beginPath();
+        for (let i = -2; i <= 2; i++) {
+          ctx.moveTo(f.x + i * 6, f.y - r * 0.62);
+          ctx.lineTo(f.x + i * 6, f.y + r * 0.62);
+          ctx.moveTo(f.x - r * 0.85, f.y + i * 4.4);
+          ctx.lineTo(f.x + r * 0.85, f.y + i * 4.4);
+        }
+        ctx.stroke();
       } else if (f.type === 'knock') {
         ctx.strokeStyle = `rgba(255,220,150,${1 - k})`;
         ctx.lineWidth = 2;
@@ -650,8 +743,13 @@ export class Renderer {
       ctx.fillRect(0, 0, this.w, this.h);
     }
     if (world.alertState === ALERT.ALERT) {
-      const pulse = 0.12 + 0.1 * Math.sin(world.time * 7);
-      ctx.fillStyle = `rgba(200,40,30,${pulse})`;
+      // Halo rouge sur les bords plutôt qu'un voile plein : la zone de jeu reste lisible.
+      const pulse = 0.3 + 0.22 * Math.sin(world.time * 7);
+      const grd = ctx.createRadialGradient(this.w / 2, this.h / 2, Math.min(this.w, this.h) * 0.3,
+        this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.62);
+      grd.addColorStop(0, 'rgba(200,40,30,0)');
+      grd.addColorStop(1, `rgba(190,35,25,${pulse})`);
+      ctx.fillStyle = grd;
       ctx.fillRect(0, 0, this.w, this.h);
     } else {
       const s = world.maxSuspicion();

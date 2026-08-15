@@ -66,6 +66,20 @@ export const Audio = {
     noiseBurst(0.4, 2600, 0.3, 'bandpass');
   },
   suspicion() { if (!ready()) return; tone(880, 0.1, 0.22, 'triangle'); setTimeout(() => tone(1174, 0.12, 0.18, 'triangle'), 95); },
+
+  // Lanceur de filet : montée en charge, tir, sifflement, impact.
+  netAim() { if (!ready()) return; tone(300, 0.5, 0.12, 'sawtooth', 900); },
+  netLaunch() {
+    if (!ready()) return;
+    tone(180, 0.12, 0.34, 'square', 70);
+    noiseBurst(0.5, 2200, 0.2, 'bandpass');
+  },
+  netMiss() { if (!ready()) return; noiseBurst(0.18, 900, 0.16, 'lowpass'); },
+  netHit() {
+    if (!ready()) return;
+    noiseBurst(0.5, 700, 0.4, 'lowpass');
+    tone(140, 0.5, 0.34, 'square', 50);
+  },
   alarm() {
     if (!ready()) return;
     for (let i = 0; i < 3; i++) setTimeout(() => { tone(740, 0.28, 0.24, 'square', 980); }, i * 300);

@@ -40,7 +40,7 @@
     </div>
     <div class="btn-cluster">
       <button id="tSprint" class="tbtn sprint" aria-label="Sprint">⏩</button>
-      <button id="tPosture" class="tbtn posture" aria-label="Posture">🧎</button>
+      <button id="tPosture" class="tbtn posture" aria-label="Changer de posture"><span id="tPostureIco">🧍</span></button>
       <button id="tAction" class="tbtn action" aria-label="Action"><span id="tActionIco">✋</span></button>
       <button id="tEmp" class="tbtn emp" aria-label="Grenade IEM">⚡<span id="tEmpCount">3</span></button>
     </div>
@@ -98,8 +98,16 @@
           <h3>Manette</h3>
           <ul class="keys">
             <li><b>Stick gauche</b> Déplacement · <b>L3/LB</b> Sprint</li>
-            <li><b>A</b> Posture (appui court accroupi, long allongé) · <b>B</b> Debout</li>
+            <li><b>A</b> Cycle de posture (debout → accroupi → allongé)</li>
+            <li><b>B</b> Retour debout immédiat</li>
             <li><b>X</b> Action · <b>RT</b> + <b>stick droit</b> Viser IEM</li>
+          </ul>
+          <h3>Tactile</h3>
+          <ul class="keys">
+            <li><b>Joystick</b> Déplacement, à gauche de l'écran</li>
+            <li><b>Bouton posture</b> Appuis successifs : debout → accroupi → allongé → debout. L'icône affiche la posture en cours.</li>
+            <li><b>Bouton action</b> L'icône change selon le contexte</li>
+            <li><b>Bouton IEM</b> Maintenir, glisser pour viser, relâcher pour lancer</li>
           </ul>
         </div>
         <div class="col">
@@ -108,9 +116,10 @@
             <li><span class="tag posture">Postures</span> Debout 100 % (bruyant) · Accroupi 60 % (se cache derrière les caisses basses) · Allongé 30 % (passe sous les conduits, invisible dans les hautes herbes)</li>
             <li><span class="tag vision">Vision</span> Les cônes remplissent une jauge de suspicion : <b>?</b> puis <b>!</b>. Distance, posture, lumière et ombre modifient la vitesse.</li>
             <li><span class="tag noise">Ouïe</span> Chaque pas propage une onde. Taper sur un mur attire le garde le plus proche : la diversion est une arme.</li>
-            <li><span class="tag trace">Traces</span> Neige et boue enregistrent vos pas. Les gardes les suivent — à vous de les piéger.</li>
+            <li><span class="tag trace">Traces</span> Neige et boue enregistrent vos pas. Un garde qui en trouve une <b>remonte la piste empreinte par empreinte</b> jusqu'à vous : coupez votre trace en passant sur un sol dur, ou servez-vous-en pour l'attirer.</li>
+            <li><span class="tag net">Filets</span> En alerte, les gardes tirent des <b>filets à longue portée</b>. Le tir est annoncé par une ligne rouge : bougez pour l'esquiver, coupez la ligne de vue, ou enrayez leur lanceur à l'IEM. Pris au filet, la mission est perdue.</li>
             <li><span class="tag emp">IEM</span> 3 par niveau. Neutralise caméras, portails et projecteurs pendant 10 s. L'impact fait du bruit.</li>
-            <li><span class="tag alert">Alerte</span> Repéré ≠ perdu : rompez le contact, cachez-vous, attendez la fin de la recherche. Vous n'êtes capturé qu'au contact.</li>
+            <li><span class="tag alert">Alerte</span> Repéré ≠ perdu : rompez le contact, cachez-vous, attendez la fin de la recherche. On ne vous capture qu'au contact — ou au filet.</li>
           </ul>
         </div>
       </div>
@@ -142,7 +151,7 @@
 
     <!-- Capturé -->
     <section id="scr-caught" class="screen hidden">
-      <h2 class="danger">CAPTURÉ</h2>
+      <h2 class="danger" id="caughtTitle">CAPTURÉ</h2>
       <p id="caughtReason" class="brief-text"></p>
       <div class="menu">
         <button id="btnRetry" class="primary">REPRENDRE AU CHECKPOINT</button>

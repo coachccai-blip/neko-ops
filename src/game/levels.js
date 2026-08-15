@@ -20,6 +20,7 @@ export const LEVELS = [
       { at: 'start', text: "<b>ZQSD</b> pour bouger, <b>C</b> accroupi, <b>X</b> allongé. Les cônes bleus sont les regards ennemis." },
       { at: 'seen', text: "Un <b>?</b> apparaît : la sentinelle vous soupçonne. Sortez du cône ou accroupissez-vous derrière une caisse basse." },
       { at: 'doc', text: "Document récupéré. Direction la zone d'exfiltration <b>verte</b>, au nord-ouest." },
+      { at: 'net', text: "En alerte, ils tirent des <b>filets</b>. La ligne rouge annonce le tir : déplacez-vous latéralement ou coupez la ligne de vue." },
     ],
     map: [
       "########################################",
@@ -103,11 +104,12 @@ export const LEVELS = [
     emp: 0,
     knockPermanent: false,
     knockDuration: 60,
-    brief: "Poste avancé enneigé. Ici chaque pas s'inscrit dans la poudreuse : un garde qui croise vos empreintes les remontera. Retournez le système contre eux — une piste laissée au bon endroit isole une sentinelle.",
-    objectives: ["Document dans le dépôt est", "La neige garde vos traces : elles s'estompent avec le temps", "Ramper laisse une trace large mais plus discrète"],
+    brief: "Poste avancé enneigé. Ici chaque pas s'inscrit dans la poudreuse : un garde qui croise vos empreintes remonte la piste, empreinte après empreinte, jusqu'à son extrémité. Retournez le système contre eux — une piste laissée au bon endroit isole une sentinelle.",
+    objectives: ["Document dans le dépôt est", "Un garde qui trouve une empreinte remonte toute la piste", "Coupez la trace en passant sur un sol dur — ou menez-le où vous voulez"],
     hints: [
-      { at: 'start', text: "Vos <b>empreintes</b> restent visibles dans la neige. Les gardes les suivent — servez-vous-en pour les attirer." },
-      { at: 'trackSpotted', text: "Un garde remonte votre piste. Contournez-le ou profitez de son détour." },
+      { at: 'start', text: "Vos <b>empreintes</b> restent visibles dans la neige. Un garde qui en trouve une <b>remonte toute la piste</b> — servez-vous-en pour l'attirer." },
+      { at: 'trackSpotted', text: "Il suit votre piste jusqu'au bout. Coupez la trace sur un sol dur, ou laissez-le venir et contournez-le." },
+      { at: 'net', text: "En alerte, ils tirent des <b>filets</b>. La ligne rouge annonce le tir : bougez ou coupez la ligne de vue." },
     ],
     map: [
       "########################################",

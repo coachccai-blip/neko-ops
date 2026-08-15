@@ -5,7 +5,7 @@ import { Audio } from '../core/audio.js';
 import { Grid } from './grid.js';
 import { TILE, T, TILES } from './tiles.js';
 import { Player, POSTURE } from './player.js';
-import { Guard, STATE } from './guard.js';
+import { Guard, STATE, NET } from './guard.js';
 import { Camera, Projector, Gate, EmpGrenade } from './devices.js';
 import { LEVELS } from './levels.js';
 
@@ -18,6 +18,9 @@ const EMP_RADIUS = 3.4 * TILE;
 const EMP_RANGE = 6.2 * TILE;
 const FOOTPRINT_LIFE = 26;
 const CATCH_DIST = 17;
+const NET_SPEED = 330;          // px/s — assez lent pour être esquivé en se déplaçant
+const NET_CATCH_RADIUS = 15;
+const NET_GLOBAL_GAP = 1.1;     // délai minimal entre deux tirs, tous gardes confondus
 
 export class World {
   constructor(levelIndex, checkpoint = null, hooks = {}) {
@@ -46,7 +49,10 @@ export class World {
 
     this.noises = [];        // ondes sonores affichées
     this.footprints = [];
+    this.footprintSeq = 0;
     this.grenades = [];
+    this.nets = [];
+    this.lastNetAt = -99;
     this.fx = [];
 
     this.alertState = ALERT.CALM;
@@ -108,6 +114,8 @@ export class World {
       if (g.done) this.grenades.splice(i, 1);
     }
 
+    this.updateNets(dt);
+    if (this.playerCaught) return;
     this.updateAlert(dt);
     this.updateFootprints(dt);
     this.updateFx(dt);
@@ -134,6 +142,69 @@ export class World {
       f.age += dt;
       if (f.age > FOOTPRINT_LIFE) this.footprints.splice(i, 1);
     }
+  }
+
+  /* ------------------------------ Filets ------------------------------ */
+  canFireNet() { return this.time - this.lastNetAt > NET_GLOBAL_GAP; }
+
+  fireNet(guard, tx, ty) {
+    const a = Math.atan2(ty - guard.y, tx - guard.x);
+    const dx = Math.cos(a), dy = Math.sin(a);
+    this.nets.push({
+      x: guard.x + dx * 15, y: guard.y + dy * 15,
+      dx, dy, dist: 0, max: NET.RANGE * 1.12, spin: 0, dead: false,
+    });
+    this.lastNetAt = this.time;
+    Audio.netLaunch();
+    this.emitNoise(guard.x, guard.y, 96, 'net', null);
+    this.fireHint('net');
+    if (!this._netAnnounced) {
+      this._netAnnounced = true;
+      this.toast('Ils tirent des filets ! Esquivez ou coupez la ligne de vue.');
+    }
+  }
+
+  updateNets(dt) {
+    if (!this.nets.length) return;
+    const p = this.player;
+    for (const n of this.nets) {
+      n.spin += dt * 9;
+      const total = NET_SPEED * dt;
+      // sous-échantillonnage : un filet rapide ne doit pas traverser le chat
+      const sub = Math.max(1, Math.ceil(total / 7));
+      for (let s = 0; s < sub && !n.dead; s++) {
+        n.x += n.dx * total / sub;
+        n.y += n.dy * total / sub;
+        n.dist += total / sub;
+        if (this.grid.blocksProjectile(n.x, n.y)) {
+          n.dead = true;
+          this.fx.push({ type: 'netSplat', x: n.x, y: n.y, t: 0, life: 2.4 });
+          Audio.netMiss();
+          break;
+        }
+        if (!this.playerCaught && !p.isFullyHidden(this) &&
+          dist2(n.x, n.y, p.x, p.y) < NET_CATCH_RADIUS * NET_CATCH_RADIUS) {
+          n.dead = true;
+          this.captureByNet(n);
+          return;
+        }
+        if (n.dist >= n.max) {
+          n.dead = true;
+          this.fx.push({ type: 'netSplat', x: n.x, y: n.y, t: 0, life: 2.4 });
+          break;
+        }
+      }
+    }
+    this.nets = this.nets.filter(n => !n.dead);
+  }
+
+  captureByNet(net) {
+    this.playerCaught = true;
+    this.caughtReason = 'net';
+    this.fx.push({ type: 'netSplat', x: this.player.x, y: this.player.y, t: 0, life: 4 });
+    Audio.netHit();
+    this.shake = 1.4;
+    this.hooks.onCaught?.('net');
   }
 
   /* --------------------------- États d'alerte --------------------------- */
@@ -178,11 +249,13 @@ export class World {
       }
     } else {
       // calme / suspicion : dérivé de l'état des gardes
-      const anySuspect = this.guards.some(g => !g.isDown && (g.state === STATE.SUSPICIOUS || g.suspicion > 0.15)) ||
+      const anySuspect = this.guards.some(g => !g.isDown &&
+        (g.state === STATE.SUSPICIOUS || g.state === STATE.TRACKING || g.suspicion > 0.15)) ||
         this.cameras.some(c => c.suspicion > 0.15);
       const next = anySuspect ? ALERT.SUSPECT : ALERT.CALM;
       if (next !== this.alertState) { this.alertState = next; this.hudDirty = true; }
     }
+    this.anyTracking = this.guards.some(g => !g.isDown && g.state === STATE.TRACKING);
 
     const tension = this.alertState === ALERT.ALERT ? 2 : this.alertState === ALERT.SEARCH || this.alertState === ALERT.SUSPECT ? 1 : 0;
     Audio.setTension(tension);
@@ -226,9 +299,10 @@ export class World {
   capture(guard) {
     this.playerCaught = true;
     this.caughtBy = guard;
+    this.caughtReason = 'contact';
     Audio.caught();
     this.shake = 1.4;
-    this.hooks.onCaught?.();
+    this.hooks.onCaught?.('contact');
   }
 
   /* ------------------------------ Bruit ------------------------------ */
@@ -247,7 +321,9 @@ export class World {
   }
 
   addFootprint(x, y, a, prone) {
-    this.footprints.push({ x, y, a, age: 0, prone });
+    // `seq` croît avec le temps : suivre la piste = suivre les seq croissants,
+    // c'est-à-dire aller dans le sens du déplacement du chat.
+    this.footprints.push({ x, y, a, age: 0, prone, seq: this.footprintSeq++, tracked: false });
     if (this.footprints.length > 260) this.footprints.shift();
   }
 
@@ -259,6 +335,31 @@ export class World {
       if (d < bd) { bd = d; best = f; }
     }
     return best;
+  }
+
+  /** Empreinte suivante de la piste : la plus ancienne parmi celles postérieures. */
+  nextFootprint(seq, x, y, maxDist) {
+    let best = null;
+    const max2 = maxDist * maxDist;
+    for (const f of this.footprints) {
+      if (f.seq <= seq) continue;
+      if (best && f.seq >= best.seq) continue;
+      if (dist2(f.x, f.y, x, y) > max2) continue;
+      best = f;
+    }
+    return best;
+  }
+
+  onTrailPickedUp(guard, fp) {
+    Audio.suspicion();
+    this.toast(fp.prone
+      ? 'Un garde examine une trace de reptation.'
+      : 'Un garde a trouvé vos empreintes et remonte la piste.');
+    this.fireHint('trackSpotted');
+  }
+
+  onTrailLost(guard) {
+    if (guard.trailSteps > 2) this.toast('La piste s\'arrête ici — le garde fouille les environs.');
   }
 
   /* ------------------------------ Lumière ------------------------------ */
@@ -388,8 +489,24 @@ export class World {
         }
       }
     }
+    // Les lanceurs de filet sont électroniques : l'impulsion les enraye aussi.
+    let jammed = 0;
+    for (const g of this.guards) {
+      if (g.isDown) continue;
+      if (dist2(g.x, g.y, x, y) < EMP_RADIUS * EMP_RADIUS) {
+        g.netJam = EMP_DISABLE;
+        g.netAim = 0;
+        g.netHold = false;
+        jammed++;
+      }
+    }
     this.emitNoise(x, y, 128, 'emp', null);
-    this.toast(hit ? `IEM : ${hit} dispositif(s) neutralisé(s) ${EMP_DISABLE} s.` : 'IEM : aucun appareil dans le rayon.');
+    const parts = [];
+    if (hit) parts.push(`${hit} dispositif(s)`);
+    if (jammed) parts.push(`${jammed} lanceur(s) de filet`);
+    this.toast(parts.length
+      ? `IEM : ${parts.join(' et ')} neutralisé(s) ${EMP_DISABLE} s.`
+      : 'IEM : aucun appareil dans le rayon.');
   }
 
   /* ---------------------------- Objectifs ---------------------------- */

@@ -27,7 +27,8 @@ Manette : stick gauche déplacement, `L3`/`LB` sprint, `A` posture, `B` debout, 
 `RT` + stick droit visée IEM.
 
 Tactile : joystick virtuel à gauche ; à droite sprint, posture, action contextuelle et IEM
-(maintenir, glisser pour viser, relâcher pour lancer).
+(maintenir, glisser pour viser, relâcher pour lancer). Le bouton posture fait défiler
+debout → accroupi → allongé → debout à chaque appui, et son icône affiche la posture en cours.
 
 ## Systèmes implémentés
 
@@ -41,15 +42,24 @@ Tactile : joystick virtuel à gauche ; à droite sprint, posture, action context
 - **Ouïe** — chaque pas, sprint, coup au mur, assommage et impact d'IEM propage une onde
   circulaire ; les gardes se déplacent vers la source puis reprennent leur patrouille.
 - **Traces au sol** — empreintes dans la neige et la boue, avec estompement progressif.
-  Un garde qui les croise les remonte dans le sens du déplacement : outil de danger comme
-  de diversion. Ramper laisse une trace différente.
-- **Quatre états d'alerte** — patrouille, suspicion, alerte (convergence sur la dernière
-  position connue), recherche (fouille des cachettes) puis retour à une patrouille durcie.
-  La capture n'a lieu qu'au contact pendant l'alerte ; le niveau reprend au checkpoint.
+  Un garde qui en croise une **remonte réellement la piste, empreinte après empreinte**,
+  dans le sens du déplacement, jusqu'à son extrémité ; les empreintes déjà lues virent à
+  l'ambre à l'écran. Couper sa trace sur un sol dur brise la piste — et une piste posée
+  exprès mène le garde où l'on veut. Ramper laisse une trace plus large qu'il examine
+  plus longtemps.
+- **Cinq états d'alerte** — patrouille, suspicion, **pistage**, alerte (convergence sur la
+  dernière position connue), recherche (fouille des cachettes) puis retour à une patrouille
+  durcie.
+- **Filets** — en alerte, les gardes tirent des filets lestés jusqu'à 11 tuiles. Le tir est
+  télégraphié (le tireur s'immobilise, une ligne rouge apparaît puis un réticule se
+  resserre) : on l'esquive en se déplaçant latéralement, on le bloque avec un mur plein, ou
+  on enraye le lanceur à l'IEM. Pris au filet, la mission est perdue — on recommence au
+  checkpoint ou au début du niveau.
+- Capture au contact pendant l'alerte, ou au filet ; le niveau reprend au checkpoint.
 - **Assommage par l'arrière**, définitif sur les premiers niveaux puis temporaire ; un corps
   découvert déclenche une phase de recherche.
-- **Grenades IEM** — 3 par niveau, visée en arc, neutralisent caméras, portails et
-  projecteurs 10 secondes dans leur rayon, et font du bruit à l'impact.
+- **Grenades IEM** — 3 par niveau, visée en arc, neutralisent caméras, portails,
+  projecteurs et lanceurs de filet 10 secondes dans leur rayon, et font du bruit à l'impact.
 - **Checkpoints** à l'entrée et après la récupération du document.
 - **HUD minimal** : état d'alerte, objectif courant, stock d'IEM, posture. Pas de mini-radar,
   pour valoriser l'observation.

@@ -94,6 +94,17 @@ export class Grid {
     return true;
   }
 
+  /**
+   * Un projectile (filet) est arrêté par les obstacles pleine hauteur seulement :
+   * il passe au-dessus des caisses basses et des conduits.
+   */
+  blocksProjectile(x, y) {
+    const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
+    const t = this.at(tx, ty);
+    if (t === T.GATE) return !this.isGateOpen(tx, ty);
+    return TILES[t].blocksSightUpTo >= 2;
+  }
+
   /** Distance parcourable par un rayon avant occultation (pour dessiner les cônes). */
   rayCast(x0, y0, angle, maxDist, targetHeight = 2) {
     const step = TILE * 0.3;

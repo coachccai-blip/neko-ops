@@ -120,6 +120,7 @@ h3{font-size:12px;letter-spacing:.2em;color:var(--amber);margin:16px 0 8px;text-
 .tag{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.12em;padding:2px 7px;border-radius:4px;margin-right:6px}
 .tag.posture{background:#2b4a6b}.tag.vision{background:#5b3f7a}.tag.noise{background:#3f6b5b}
 .tag.trace{background:#6b5b3f}.tag.emp{background:#2f5f7a}.tag.alert{background:#7a2f2f}
+.tag.net{background:#5f3a5f}
 
 .brief-head{display:flex;align-items:baseline;justify-content:center;gap:14px;margin-bottom:6px}
 .brief-head span{font-size:40px;font-weight:800;color:var(--amber);line-height:1}
