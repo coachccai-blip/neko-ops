@@ -17,8 +17,9 @@ const DEG = Math.PI / 180;
 export const NET = {
   RANGE: 11.5 * TILE,
   MIN_RANGE: 2.2 * TILE,
-  AIM_TIME: 0.75,       // durée de mise en joue avant le tir
-  COOLDOWN: [3.2, 5.0], // rechargement par garde
+  AIM_TIME: 0.42,       // mise en joue : assez pour prévenir, assez court pour presser
+  COOLDOWN: [1.9, 3.0], // rechargement par garde
+  SPEED: 560,           // px/s en vol
 };
 
 export class Guard {

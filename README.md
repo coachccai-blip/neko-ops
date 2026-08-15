@@ -51,10 +51,12 @@ debout → accroupi → allongé → debout à chaque appui, et son icône affic
   dernière position connue), recherche (fouille des cachettes) puis retour à une patrouille
   durcie.
 - **Filets** — en alerte, les gardes tirent des filets lestés jusqu'à 11 tuiles. Le tir est
-  télégraphié (le tireur s'immobilise, une ligne rouge apparaît puis un réticule se
-  resserre) : on l'esquive en se déplaçant latéralement, on le bloque avec un mur plein, ou
-  on enraye le lanceur à l'IEM. Pris au filet, la mission est perdue — on recommence au
-  checkpoint ou au début du niveau.
+  bref mais télégraphié : 0,42 s de mise en joue (ligne rouge + réticule qui se resserre),
+  puis le filet part à 560 px/s vers la position visée au moment du tir — moins de 0,4 s de
+  vol sur 7 tuiles, et 1,9 à 3 s de rechargement. Il faut donc être **déjà en mouvement** :
+  l'esquive latérale fonctionne en sprint, debout et accroupi, plus à plat ventre en terrain
+  découvert. Sinon : mur plein pour bloquer le filet, ou IEM pour enrayer le lanceur 10 s.
+  Pris au filet, la mission est perdue — on recommence au checkpoint ou au début du niveau.
 - Capture au contact pendant l'alerte, ou au filet ; le niveau reprend au checkpoint.
 - **Assommage par l'arrière**, définitif sur les premiers niveaux puis temporaire ; un corps
   découvert déclenche une phase de recherche.

@@ -4,7 +4,7 @@
 import { clamp, lerp, TAU, easeOutCubic } from '../core/util.js';
 import { TILE, T } from './tiles.js';
 import { POSTURE } from './player.js';
-import { STATE } from './guard.js';
+import { STATE, NET } from './guard.js';
 import { ALERT } from './world.js';
 
 const PALETTES = {
@@ -395,9 +395,9 @@ export class Renderer {
     const p = world.player;
     for (const g of world.guards) {
       if (g.isDown || g.netAim <= 0) continue;
-      const k = 1 - g.netAim / 0.75;                 // 0 → 1 pendant la mise en joue
+      const k = 1 - g.netAim / NET.AIM_TIME;         // 0 → 1 pendant la mise en joue
       const a = Math.atan2(p.y - g.y, p.x - g.x);
-      const d = world.grid.rayCast(g.x, g.y, a, 11.5 * TILE, 2);
+      const d = world.grid.rayCast(g.x, g.y, a, NET.RANGE, 2);
       ctx.save();
       ctx.setLineDash([9, 7]);
       ctx.lineDashOffset = -world.time * 30;
@@ -454,7 +454,7 @@ export class Renderer {
       ctx.strokeStyle = 'rgba(220,235,250,.25)';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(n.x - n.dx * 22, n.y - n.dy * 22);
+      ctx.moveTo(n.x - n.dx * 34, n.y - n.dy * 34);
       ctx.lineTo(n.x, n.y);
       ctx.stroke();
     }

@@ -18,9 +18,9 @@ const EMP_RADIUS = 3.4 * TILE;
 const EMP_RANGE = 6.2 * TILE;
 const FOOTPRINT_LIFE = 26;
 const CATCH_DIST = 17;
-const NET_SPEED = 330;          // px/s — assez lent pour être esquivé en se déplaçant
+const NET_SPEED = NET.SPEED;    // le filet part vite : l'esquive se joue avant le tir
 const NET_CATCH_RADIUS = 15;
-const NET_GLOBAL_GAP = 1.1;     // délai minimal entre deux tirs, tous gardes confondus
+const NET_GLOBAL_GAP = 0.75;    // délai minimal entre deux tirs, tous gardes confondus
 
 export class World {
   constructor(levelIndex, checkpoint = null, hooks = {}) {
