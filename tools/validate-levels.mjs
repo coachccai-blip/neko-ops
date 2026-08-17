@@ -54,6 +54,7 @@ LEVELS.forEach((lv, i) => {
   if (spawn.length === 1) {
     const reach = flood(spawn[0][0], spawn[0][1]);
     if (doc.length && !reach.has(doc[0][1] * W + doc[0][0])) err('document inaccessible depuis le départ');
+    if (lv.intel && !reach.has(lv.intel[1] * W + lv.intel[0])) err('dossier secondaire inaccessible depuis le départ');
     const reachableExits = exits.filter(([x, y]) => reach.has(y * W + x));
     if (!reachableExits.length) err('aucune sortie accessible depuis le départ');
     else if (reachableExits.length < exits.length) warn(`${exits.length - reachableExits.length} tuile(s) de sortie isolée(s)`);
@@ -97,6 +98,7 @@ LEVELS.forEach((lv, i) => {
     });
   }
 
+  if (lv.intel) checkTile(lv.intel[0], lv.intel[1], 'dossier secondaire');
   (lv.cameras || []).forEach((c, ci) => checkTile(c.x, c.y, `caméra ${ci}`, true));
   (lv.projectors || []).forEach((p, pi) => (p.path || []).forEach(([x, y], k) => checkTile(x, y, `projecteur ${pi} point ${k}`)));
   (lv.gates || []).forEach((g, gi) => (g.tiles || []).forEach(([x, y]) => {

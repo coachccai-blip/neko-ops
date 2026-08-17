@@ -38,10 +38,27 @@ export class Grid {
   /** Le point est-il franchissable pour une entité de hauteur donnée ? */
   walkable(tx, ty, height = 2) {
     const t = this.at(tx, ty);
+    // Perché, on ne circule que sur les sommets de caisses.
+    if (height === 3) return t === T.HIGH;
     if (t === T.GATE) return this.isGateOpen(tx, ty);
     const info = TILES[t];
     if (info.proneOnly) return height === 0;
     return !info.solid;
+  }
+
+  /** Y a-t-il une caisse escaladable au contact d'un point ? */
+  climbTargetNear(x, y, reach) {
+    const cx = Math.floor(x / TILE), cy = Math.floor(y / TILE);
+    let best = null, bd = reach * reach;
+    for (let ty = cy - 1; ty <= cy + 1; ty++) {
+      for (let tx = cx - 1; tx <= cx + 1; tx++) {
+        if (!TILES[this.at(tx, ty)].climbable) continue;
+        const c = this.center(tx, ty);
+        const d = (c.x - x) ** 2 + (c.y - y) ** 2;
+        if (d < bd) { bd = d; best = c; }
+      }
+    }
+    return best;
   }
 
   walkablePx(x, y, height = 2) { return this.walkable(Math.floor(x / TILE), Math.floor(y / TILE), height); }

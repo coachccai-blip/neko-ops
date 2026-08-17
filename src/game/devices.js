@@ -128,6 +128,33 @@ export class Gate extends Device {
   update(dt) { this.tickDisable(dt); }
 }
 
+/* ----------------------------- Caillou -----------------------------
+ * Diversion à distance : aucun effet sinon un point de bruit là où il tombe.
+ * C'est le seul outil qui permet de choisir où les gardes vont regarder. */
+export class Pebble {
+  constructor(x, y, tx, ty) {
+    this.x = x; this.y = y;
+    this.sx = x; this.sy = y;
+    this.tx = tx; this.ty = ty;
+    this.t = 0;
+    this.duration = Math.max(0.22, Math.hypot(tx - x, ty - y) / 620);
+    this.done = false;
+    this.spin = 0;
+  }
+  update(dt, world) {
+    this.t += dt;
+    this.spin += dt * 18;
+    const k = Math.min(1, this.t / this.duration);
+    this.x = lerp(this.sx, this.tx, k);
+    this.y = lerp(this.sy, this.ty, k);
+    this.arc = Math.sin(k * Math.PI) * 20;
+    if (k >= 1 && !this.done) {
+      this.done = true;
+      world.pebbleLand(this.x, this.y);
+    }
+  }
+}
+
 /* --------------------------- Grenade IEM --------------------------- */
 export class EmpGrenade {
   constructor(x, y, tx, ty) {

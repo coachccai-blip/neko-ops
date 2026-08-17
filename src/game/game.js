@@ -10,7 +10,17 @@ import { STATE } from './guard.js';
 import { TILE } from './tiles.js';
 
 const SCREENS = ['title', 'levels', 'howto', 'brief', 'pause', 'caught', 'win', 'end'];
-const SAVE_KEY = 'nekoops.progress.v1';
+const SAVE_KEY = 'nekoops.progress.v2';
+
+/** Défis optionnels : ils donnent une raison de rejouer un niveau déjà réussi. */
+const CHALLENGES = [
+  { id: 'ghost', label: 'Fantôme — jamais repéré', test: st => st.detections === 0 },
+  { id: 'pacifist', label: 'Sans les mains — aucun assommage', test: st => st.knockouts === 0 },
+  { id: 'fast', label: st => `Éclair — sous ${Math.round(st.par / 60)} min`, test: st => st.time <= st.par },
+  { id: 'intel', label: 'Dossier secondaire récupéré', test: st => !!st.hasIntel, needs: st => st.hasIntelObjective },
+];
+
+const levelPar = lv => 150 + (lv.guards?.length || 3) * 22;
 
 const ALERT_LABEL = {
   [ALERT.CALM]: ['INFILTRATION', 'state-calm'],
@@ -35,6 +45,7 @@ export class Game {
       levelTag: document.getElementById('levelTag'),
       empCount: document.getElementById('empCount'),
       empStat: document.getElementById('empStat'),
+      intelStat: document.getElementById('intelStat'),
       postureIco: document.getElementById('postureIco'),
       postureText: document.getElementById('postureText'),
       toast: document.getElementById('toast'),
@@ -45,7 +56,8 @@ export class Game {
       levelGrid: document.getElementById('levelGrid'),
     };
 
-    this.progress = storage.get(SAVE_KEY, { unlocked: 1, ranks: {} });
+    this.progress = storage.get(SAVE_KEY, { unlocked: 1, ranks: {}, medals: {} });
+    if (!this.progress.medals) this.progress.medals = {};
     this.state = 'title';
     this.world = null;
     this.selectedLevel = 0;
@@ -117,8 +129,11 @@ export class Game {
       const b = document.createElement('button');
       b.className = 'lvl' + (unlocked ? '' : ' locked');
       const rank = this.progress.ranks[i];
+      const medals = this.progress.medals[i] || {};
+      const got = Object.values(medals).filter(Boolean).length;
+      const total = CHALLENGES.filter(c => !c.needs || c.needs({ hasIntelObjective: !!lv.intel })).length;
       b.innerHTML = `<div class="n">${String(i + 1).padStart(2, '0')}</div><div class="nm">${lv.name}</div>` +
-        (rank ? `<div class="rk">${rank}</div>` : unlocked ? '' : '<div class="done">🔒</div>');
+        (rank ? `<div class="rk">${rank}</div><div class="md">${got}/${total} ✦</div>` : unlocked ? '' : '<div class="done">🔒</div>');
       if (unlocked) b.addEventListener('click', () => { Audio.resume(); Audio.ui(); this.selectedLevel = i; this.showBrief(); });
       grid.appendChild(b);
     });
@@ -135,6 +150,15 @@ export class Game {
     document.getElementById('briefName').textContent = lv.name;
     document.getElementById('briefText').textContent = lv.brief;
     document.getElementById('briefObjectives').innerHTML = lv.objectives.map(o => `<li>${o}</li>`).join('');
+
+    const done = this.progress.medals[this.selectedLevel] || {};
+    const st = { par: levelPar(lv), hasIntelObjective: !!lv.intel };
+    document.getElementById('briefChallenges').innerHTML = CHALLENGES
+      .filter(c => !c.needs || c.needs(st))
+      .map(c => {
+        const label = typeof c.label === 'function' ? c.label(st) : c.label;
+        return `<li class="${done[c.id] ? 'done' : ''}"><span class="mk">${done[c.id] ? '✔' : '○'}</span>${label}</li>`;
+      }).join('');
     this.showScreen('brief');
   }
 
@@ -153,6 +177,7 @@ export class Game {
       onToast: t => this.toast(t),
       onHint: t => this.hint(t),
       onCaught: (reason) => this.onCaught(reason),
+      onDetected: () => { this.renderer.punch = 1; },
       onWin: stats => this.onWin(stats),
     });
     this.hintShown = null;
@@ -196,7 +221,25 @@ export class Game {
 
   onWin(stats) {
     const idx = this.world.levelIndex;
-    const rank = computeRank(stats, LEVELS[idx]);
+    const lv = LEVELS[idx];
+    const st = { ...stats, par: levelPar(lv) };
+    const earned = {};
+    for (const c of CHALLENGES) {
+      if (c.needs && !c.needs(st)) continue;
+      earned[c.id] = c.test(st);
+    }
+    const saved = this.progress.medals[idx] || {};
+    for (const k of Object.keys(earned)) saved[k] = saved[k] || earned[k];
+    this.progress.medals[idx] = saved;
+
+    document.getElementById('winChallenges').innerHTML = CHALLENGES
+      .filter(c => !c.needs || c.needs(st))
+      .map(c => {
+        const label = typeof c.label === 'function' ? c.label(st) : c.label;
+        return `<li class="${earned[c.id] ? 'done' : ''}"><span class="mk">${earned[c.id] ? '✔' : '✕'}</span>${label}</li>`;
+      }).join('');
+
+    const rank = computeRank(stats, lv);
     const prev = this.progress.ranks[idx];
     if (!prev || RANK_ORDER.indexOf(rank) < RANK_ORDER.indexOf(prev)) this.progress.ranks[idx] = rank;
     this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(idx + 2, LEVEL_COUNT));
@@ -206,6 +249,7 @@ export class Game {
       `<div>Temps : <b>${fmtTime(stats.time)}</b></div>` +
       `<div>Détections : <b>${stats.detections}</b> · Assommages : <b>${stats.knockouts}</b></div>` +
       `<div>IEM utilisées : <b>${stats.empUsed}</b></div>` +
+      (stats.pebbles ? `<div>Cailloux lancés : <b>${stats.pebbles}</b> · Corps dissimulés : <b>${stats.bodiesHidden}</b></div>` : '') +
       (stats.detections === 0 ? '<div style="color:#3fbf7f">Infiltration parfaite : jamais repéré.</div>' : '');
     document.getElementById('winRank').textContent = rank;
     document.getElementById('btnNext').textContent = idx + 1 >= LEVEL_COUNT ? 'FIN DE CAMPAGNE' : 'NIVEAU SUIVANT';
@@ -237,9 +281,18 @@ export class Game {
       this.lastAlertCls = cls;
       this.lastAlertLabel = label;
     }
-    const obj = w.player.hasDoc ? "Objectif : rejoindre la zone d'exfiltration" : 'Objectif : récupérer le document';
+    const obj = w.player.hasDoc
+      ? "Objectif : exfiltration — les renforts sont là"
+      : 'Objectif : récupérer le document';
     if (this.lastObj !== obj) { this.el.objective.textContent = obj; this.lastObj = obj; }
 
+    if (force) {
+      this.el.intelStat.classList.toggle('hidden', !w.intelPos);
+    }
+    if (force || this.lastIntel !== w.hasIntel) {
+      this.el.intelStat.classList.toggle('got', w.hasIntel);
+      this.lastIntel = w.hasIntel;
+    }
     if (force || this.lastEmp !== w.player.emp) {
       this.el.empCount.textContent = w.player.emp;
       this.el.tEmpCount.textContent = w.player.emp;
@@ -256,18 +309,23 @@ export class Game {
       this.lastPosture = w.player.posture;
     }
     const act = w.contextAction();
-    const ico = act ? ({ pickup: '📄', knockout: '💤', knock: '✊', hide: '🚪', unhide: '🚪' })[act.type] : '✋';
+    const ico = act ? ({
+      pickup: '📄', knockout: '💤', knock: '✊', hide: '🚪', unhide: '🚪',
+      climb: '🧗', drag: '🧲', drop: '👋', intel: '📁',
+    })[act.type] || '✋' : '✋';
     if (this.lastActIco !== ico) { this.el.tActionIco.textContent = ico; this.lastActIco = ico; }
   }
 
   /* ----------------------------- Boucle ----------------------------- */
   frame(now) {
-    const dt = Math.min(0.05, (now - this.last) / 1000);
+    let dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     updateInput();
 
     if (this.state === 'play' && this.world) {
       this.handleGameInput(dt);
+      this.renderer.scouting = Input.scout && !this.world.playerCaught;
+      dt *= this.world.timeScale(dt);      // ralenti bref au moment de la détection
       this.world.update(dt, Input);
       this.renderer.update(dt, this.world);
       this.contextualHints();
@@ -311,8 +369,10 @@ export class Game {
 
     p.sprint = Input.sprint;
 
-    // Visée de la grenade IEM
-    if (Input.aim.active && p.emp > 0) {
+    // Visée d'un lancer (caillou ou IEM)
+    const kind = Input.aimKind;
+    const canAim = kind === 'pebble' ? w.pebbleCd <= 0 : p.emp > 0;
+    if (Input.aim.active && canAim) {
       let aim;
       if (Input.usingTouch || Input._padAim) aim = { dx: Input.aim.dx, dy: Input.aim.dy, power: Input.aim.power };
       else {
@@ -320,19 +380,26 @@ export class Game {
         aim = aimFromPointer(s.x, s.y);
       }
       this.lastAim = aim;
-      this.aimState = { active: true, ...aim };
+      this.lastAimKind = kind;
+      this.aimState = { active: true, kind, ...aim };
     } else {
       this.aimState = { active: false };
     }
     if (Input.take('throw')) {
       const a = this.lastAim;
-      if (a) w.throwEmp(a.dx, a.dy, a.power);
+      if (a) {
+        if (this.lastAimKind === 'pebble') w.throwPebble(a.dx, a.dy, a.power);
+        else w.throwEmp(a.dx, a.dy, a.power);
+      }
     }
   }
 
   /** Indices contextuels : ils n'apparaissent qu'une fois, au bon moment. */
   contextualHints() {
     const w = this.world;
+    if (Input.scout) w.fireHint('scout');
+    const act0 = w.contextAction();
+    if (act0 && act0.type === 'climb') w.fireHint('climbNear');
     if (w.maxSuspicion() > 0.3) w.fireHint('seen');
     const act = w.contextAction();
     if (act && act.type === 'knockout') w.fireHint('nearGuardBack');
@@ -357,6 +424,7 @@ function computeRank(stats, level) {
   score -= stats.knockouts * 6;
   score -= Math.max(0, stats.time - par) * 0.12;
   score -= stats.empUsed * 3;
+  if (stats.hasIntel) score += 6;
   if (score >= 92) return 'S';
   if (score >= 74) return 'A';
   if (score >= 52) return 'B';

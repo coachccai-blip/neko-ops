@@ -6,7 +6,7 @@ import { Grid } from './grid.js';
 import { TILE, T, TILES } from './tiles.js';
 import { Player, POSTURE } from './player.js';
 import { Guard, STATE, NET } from './guard.js';
-import { Camera, Projector, Gate, EmpGrenade } from './devices.js';
+import { Camera, Projector, Gate, EmpGrenade, Pebble } from './devices.js';
 import { LEVELS } from './levels.js';
 
 export const ALERT = { CALM: 'calm', SUSPECT: 'suspect', ALERT: 'alert', SEARCH: 'search' };
@@ -21,6 +21,10 @@ const CATCH_DIST = 17;
 const NET_SPEED = NET.SPEED;    // le filet part vite : l'esquive se joue avant le tir
 const NET_CATCH_RADIUS = 15;
 const NET_GLOBAL_GAP = 0.75;    // délai minimal entre deux tirs, tous gardes confondus
+const PEBBLE_RANGE = 8.5 * TILE;
+const PEBBLE_NOISE = 168;
+const PEBBLE_COOLDOWN = 0.9;
+const DRAG_OFFSET = 22;
 
 export class World {
   constructor(levelIndex, checkpoint = null, hooks = {}) {
@@ -51,6 +55,8 @@ export class World {
     this.footprints = [];
     this.footprintSeq = 0;
     this.grenades = [];
+    this.pebbles = [];
+    this.pebbleCd = 0;
     this.nets = [];
     this.lastNetAt = -99;
     this.fx = [];
@@ -65,7 +71,13 @@ export class World {
     this.hudDirty = true;
     this.shake = 0;
 
-    this.stats = { time: 0, detections: 0, knockouts: 0, empUsed: 0, noiseMade: 0 };
+    this.slowmo = 0;
+    this.exfil = false;              // second acte : le document est pris
+    this.reinforcements = 0;
+    // Objectif secondaire optionnel, planté en zone dangereuse
+    this.intelPos = lv.intel ? { x: (lv.intel[0] + 0.5) * TILE, y: (lv.intel[1] + 0.5) * TILE } : null;
+    this.hasIntel = false;
+    this.stats = { time: 0, detections: 0, knockouts: 0, empUsed: 0, noiseMade: 0, pebbles: 0, bodiesHidden: 0 };
     this.checkpoint = checkpoint || this.makeCheckpoint();
     if (checkpoint) this.applyCheckpoint(checkpoint);
     this.hintsFired = new Set();
@@ -78,6 +90,8 @@ export class World {
       emp: this.player.emp,
       hasDoc: this.player.hasDoc,
       docTaken: this.docTaken,
+      hasIntel: this.hasIntel,
+      exfil: this.exfil,
       stats: { ...this.stats },
       label: this.player.hasDoc ? 'après récupération du document' : "à l'entrée",
     };
@@ -88,8 +102,10 @@ export class World {
     this.player.emp = cp.emp;
     this.player.hasDoc = cp.hasDoc;
     this.docTaken = cp.docTaken;
+    this.hasIntel = !!cp.hasIntel;
     this.stats = { ...cp.stats };
     this.checkpoint = cp;
+    if (cp.exfil) this.startExfiltration(true);
   }
 
   saveCheckpoint() {
@@ -114,6 +130,14 @@ export class World {
       if (g.done) this.grenades.splice(i, 1);
     }
 
+    for (let i = this.pebbles.length - 1; i >= 0; i--) {
+      const p = this.pebbles[i];
+      p.update(dt, this);
+      if (p.done) this.pebbles.splice(i, 1);
+    }
+    this.pebbleCd = Math.max(0, this.pebbleCd - dt);
+    this.updateDrag(dt);
+
     this.updateNets(dt);
     if (this.playerCaught) return;
     this.updateAlert(dt);
@@ -136,11 +160,125 @@ export class World {
     this.shake = Math.max(0, this.shake - dt * 3.2);
   }
 
+  /** Facteur de temps courant (ralenti à la détection). */
+  timeScale(realDt) {
+    if (!this.slowmo || this.slowmo <= 0) return 1;
+    this.slowmo -= realDt;
+    return 0.35;
+  }
+
   updateFootprints(dt) {
     for (let i = this.footprints.length - 1; i >= 0; i--) {
       const f = this.footprints[i];
       f.age += dt;
       if (f.age > FOOTPRINT_LIFE) this.footprints.splice(i, 1);
+    }
+  }
+
+  /* ----------------------------- Caillou ----------------------------- */
+  throwPebble(dx, dy, power) {
+    if (this.pebbleCd > 0 || this.player.hiding || this.player.climbT > 0) return;
+    const p = this.player;
+    const range = PEBBLE_RANGE * clamp(power, 0.25, 1);
+    const clear = this.grid.rayCast(p.x, p.y, Math.atan2(dy, dx), range, 2);
+    const d = Math.max(TILE * 0.6, clear);
+    this.pebbleCd = PEBBLE_COOLDOWN;
+    this.stats.pebbles++;
+    Audio.pebbleThrow();
+    this.pebbles.push(new Pebble(p.x, p.y, p.x + dx * d, p.y + dy * d));
+    this.fireHint('pebble');
+  }
+
+  pebbleLand(x, y) {
+    Audio.pebbleLand(this.grid.infoPx(x, y).surface);
+    this.fx.push({ type: 'knock', x, y, t: 0, life: 0.45 });
+    this.emitNoise(x, y, PEBBLE_NOISE, 'pebble', null);
+  }
+
+  /* ------------------------- Traction des corps ------------------------- */
+  updateDrag(dt) {
+    const p = this.player;
+    const body = p.dragging;
+    if (!body) return;
+    if (!body.isDown) { this.dropBody(false); return; }   // il s'est réveillé
+    const tx = p.x - Math.cos(p.angle) * DRAG_OFFSET;
+    const ty = p.y - Math.sin(p.angle) * DRAG_OFFSET;
+    const k = 1 - Math.pow(0.0001, dt);
+    const nx = body.x + (tx - body.x) * k;
+    const ny = body.y + (ty - body.y) * k;
+    const res = this.grid.resolve(nx, ny, body.radius * 0.7, 2);
+    body.x = res.x; body.y = res.y;
+    body.angle = p.angle;
+  }
+
+  dragBody(guard) {
+    this.player.dragging = guard;
+    guard.dragged = true;
+    guard.hiddenBody = false;
+    this.toast('Corps saisi. Cachez-le dans les herbes, l\'ombre ou un casier.');
+    this.fireHint('drag');
+  }
+
+  dropBody(announce = true) {
+    const body = this.player.dragging;
+    if (!body) return;
+    this.player.dragging = null;
+    body.dragged = false;
+    const info = this.grid.infoPx(body.x, body.y);
+    const tile = this.grid.atPx(body.x, body.y);
+    body.hiddenBody = info.conceal > 0 || tile === T.LOCKER || tile === T.DUCT;
+    if (body.hiddenBody) {
+      body.discovered = true;             // hors de vue : plus personne ne le trouvera
+      this.stats.bodiesHidden++;
+      if (announce) this.toast('Corps dissimulé — il ne sera pas découvert.');
+    } else if (announce) {
+      this.toast('Corps abandonné à découvert.');
+    }
+  }
+
+  /* --------------------- Exfiltration : le second acte --------------------- */
+  startExfiltration(silent = false) {
+    if (this.exfil) return;
+    this.exfil = true;
+    this.hardened = true;
+
+    for (const g of this.guards) {
+      g.hardened = true;
+      if (!g.isDown) {
+        g.speed *= 1.08;
+        g.waitTime *= 0.6;
+      }
+    }
+
+    // Renforts : ils entrent par là où vous êtes entré.
+    const count = this.level.reinforcements ?? Math.min(3, 1 + Math.floor(this.levelIndex / 3));
+    const entry = this.grid.markers.spawn;
+    for (let i = 0; i < count; i++) {
+      const spot = this.grid.snap(entry.x + (i - count / 2) * TILE, entry.y, 2);
+      const target = this.exits[i % this.exits.length];
+      const g = new Guard({
+        p: [[Math.floor(spot.x / TILE), Math.floor(spot.y / TILE)],
+            [Math.floor(target.x / TILE), Math.floor(target.y / TILE)]],
+        pingpong: true, wait: 1.0, fov: 78, range: 9, speed: 60,
+      }, 100 + i, this.levelIndex);
+      g.hardened = true;
+      this.guards.push(g);
+      this.reinforcements++;
+      this.fx.push({ type: 'spawn', x: g.x, y: g.y, t: 0, life: 1.1 });
+    }
+
+    // Le vol est constaté : la garnison fouille avant même de vous avoir vu.
+    // À la reprise sur checkpoint, on ne rejoue pas cette fouille : le joueur
+    // repart déjà en terrain durci, l'ajouter serait une double peine.
+    if (!silent && this.levelIndex >= 2) this.raiseSearch(this.docPos.x, this.docPos.y, 'vol constaté');
+
+    if (!silent) {
+      Audio.alarm();
+      this.shake = 0.7;
+      this.toast(count
+        ? `Document volé : ${count} renfort(s) arrivent par l'entrée, patrouilles durcies.`
+        : 'Document volé : les patrouilles se durcissent.');
+      this.fireHint('exfil');
     }
   }
 
@@ -268,6 +406,8 @@ export class World {
       this.toast('DÉTECTÉ ! Rompez le contact et cachez-vous.');
       Audio.alarm();
       this.shake = 1;
+      this.slowmo = 0.34;          // le pic dramatique doit se voir
+      this.hooks.onDetected?.();
       this.fireHint('detected');
     }
     this.alertState = ALERT.ALERT;
@@ -373,6 +513,12 @@ export class World {
   contextAction() {
     const p = this.player;
     if (p.hiding) return { type: 'unhide', label: 'Sortir', x: p.x, y: p.y };
+    if (p.climbT > 0) return null;
+    if (p.dragging) return { type: 'drop', label: 'Lâcher', x: p.dragging.x, y: p.dragging.y };
+
+    if (this.intelPos && !this.hasIntel && dist2(p.x, p.y, this.intelPos.x, this.intelPos.y) < 30 * 30) {
+      return { type: 'intel', label: 'Dossier', x: this.intelPos.x, y: this.intelPos.y };
+    }
 
     if (this.docPos && !p.hasDoc && dist2(p.x, p.y, this.docPos.x, this.docPos.y) < 30 * 30) {
       return { type: 'pickup', label: 'Ramasser', x: this.docPos.x, y: this.docPos.y };
@@ -390,6 +536,18 @@ export class World {
       bd = d; best = g;
     }
     if (best) return { type: 'knockout', label: 'Assommer', x: best.x, y: best.y, guard: best };
+
+    // Corps à traîner
+    for (const g of this.guards) {
+      if (!g.isDown || g.hiddenBody) continue;
+      if (dist2(g.x, g.y, p.x, p.y) < 32 * 32) return { type: 'drag', label: 'Traîner', x: g.x, y: g.y, guard: g };
+    }
+
+    // Caisse à escalader
+    if (!p.elevated) {
+      const crate = this.grid.climbTargetNear(p.x, p.y, TILE * 1.15);
+      if (crate) return { type: 'climb', label: 'Grimper', x: crate.x, y: crate.y, spot: crate };
+    }
 
     // Casier
     for (const l of this.grid.markers.lockers) {
@@ -428,11 +586,7 @@ export class World {
         this.toast('Document confidentiel récupéré. Rejoignez la sortie.');
         this.fireHint('doc');
         this.saveCheckpoint();
-        if (this.level.alertHardened) {
-          this.hardened = true;
-          for (const g of this.guards) { g.hardened = true; if (!g.isDown) g.speed *= 1.08; }
-          this.raiseSearch(p.x, p.y, 'vol détecté');
-        }
+        this.startExfiltration();
         this.hudDirty = true;
         break;
       case 'knockout': {
@@ -457,6 +611,28 @@ export class World {
       case 'unhide':
         p.hiding = false;
         break;
+      case 'climb':
+        p.climbTo_(act.spot);
+        Audio.climb();
+        this.emitNoise(p.x, p.y, 46, 'climb', p);
+        this.fireHint('climb');
+        break;
+      case 'drag':
+        this.dragBody(act.guard);
+        break;
+      case 'drop':
+        this.dropBody();
+        break;
+      case 'intel': {
+        this.hasIntel = true;
+        Audio.pickup();
+        const bonus = this.level.emp > 0;
+        if (bonus) { p.emp++; this.hudDirty = true; }
+        this.toast(bonus
+          ? 'Dossier secondaire récupéré : +1 grenade IEM.'
+          : 'Dossier secondaire récupéré.');
+        break;
+      }
     }
   }
 
@@ -515,11 +691,18 @@ export class World {
     for (const e of this.exits) {
       if (dist2(e.x, e.y, this.player.x, this.player.y) < (TILE * 0.8) ** 2) {
         this.won = true;
+        this.stats.hasIntel = this.hasIntel;
+        this.stats.hasIntelObjective = !!this.intelPos;
         Audio.win();
         this.hooks.onWin?.(this.stats);
         return;
       }
     }
+  }
+
+  onDescend(player) {
+    Audio.land();
+    this.emitNoise(player.x, player.y, 74, 'land', player);
   }
 
   /* ------------------------------ Divers ------------------------------ */

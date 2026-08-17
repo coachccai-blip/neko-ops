@@ -24,6 +24,7 @@
         <div id="levelTag" class="level-tag">01 · CAMP D'ENTRAÎNEMENT</div>
         <div class="hud-stats">
           <div class="stat" id="empStat" title="Grenades IEM"><span class="ico">⚡</span><span id="empCount">3</span></div>
+          <div class="stat hidden" id="intelStat" title="Dossier secondaire"><span class="ico">📁</span></div>
           <div class="stat" id="postureStat" title="Posture"><span class="ico" id="postureIco">🧍</span><span id="postureText">DEBOUT</span></div>
           <button id="btnPause" class="icon-btn" aria-label="Pause">⏸</button>
         </div>
@@ -39,7 +40,8 @@
       <div id="stickBase" class="stick-base"><div id="stickKnob" class="stick-knob"></div></div>
     </div>
     <div class="btn-cluster">
-      <button id="tSprint" class="tbtn sprint" aria-label="Sprint">⏩</button>
+      <button id="tScout" class="tbtn scout" aria-label="Repérage">👁</button>
+      <button id="tPebble" class="tbtn pebble" aria-label="Lancer un caillou">🪨</button>
       <button id="tPosture" class="tbtn posture" aria-label="Changer de posture"><span id="tPostureIco">🧍</span></button>
       <button id="tAction" class="tbtn action" aria-label="Action"><span id="tActionIco">✋</span></button>
       <button id="tEmp" class="tbtn emp" aria-label="Grenade IEM">⚡<span id="tEmpCount">3</span></button>
@@ -92,7 +94,9 @@
             <li><b>Maj</b> Sprint (bruit maximal)</li>
             <li><b>C</b> Accroupi · <b>X</b> Allongé · <b>Espace</b> Debout</li>
             <li><b>E</b> Action contextuelle (assommer / ramasser / taper au mur / casier)</li>
+            <li><b>Clic gauche maintenu</b> ou <b>G</b> Viser un caillou, relâcher pour lancer</li>
             <li><b>Clic droit maintenu</b> ou <b>F</b> Viser la grenade IEM, relâcher pour lancer</li>
+            <li><b>Tab</b> ou <b>V</b> maintenu Repérage : la caméra recule</li>
             <li><b>R</b> Recommencer au checkpoint · <b>Échap</b> Pause</li>
           </ul>
           <h3>Manette</h3>
@@ -100,14 +104,16 @@
             <li><b>Stick gauche</b> Déplacement · <b>L3/LB</b> Sprint</li>
             <li><b>A</b> Cycle de posture (debout → accroupi → allongé)</li>
             <li><b>B</b> Retour debout immédiat</li>
-            <li><b>X</b> Action · <b>RT</b> + <b>stick droit</b> Viser IEM</li>
+            <li><b>X</b> Action · <b>RT</b> + stick droit Viser IEM · <b>LT</b> Caillou</li>
+            <li><b>LB</b> maintenu Repérage</li>
           </ul>
           <h3>Tactile</h3>
           <ul class="keys">
             <li><b>Joystick</b> Déplacement, à gauche de l'écran</li>
             <li><b>Bouton posture</b> Appuis successifs : debout → accroupi → allongé → debout. L'icône affiche la posture en cours.</li>
             <li><b>Bouton action</b> L'icône change selon le contexte</li>
-            <li><b>Bouton IEM</b> Maintenir, glisser pour viser, relâcher pour lancer</li>
+            <li><b>Boutons caillou et IEM</b> Maintenir, glisser pour viser, relâcher pour lancer</li>
+            <li><b>Bouton 👁</b> Maintenir pour le repérage. Sprint : poussez le joystick à fond.</li>
           </ul>
         </div>
         <div class="col">
@@ -118,7 +124,12 @@
             <li><span class="tag noise">Ouïe</span> Chaque pas propage une onde. Taper sur un mur attire le garde le plus proche : la diversion est une arme.</li>
             <li><span class="tag trace">Traces</span> Neige et boue enregistrent vos pas. Un garde qui en trouve une <b>remonte la piste empreinte par empreinte</b> jusqu'à vous : coupez votre trace en passant sur un sol dur, ou servez-vous-en pour l'attirer.</li>
             <li><span class="tag net">Filets</span> En alerte, les gardes tirent des <b>filets à longue portée</b>, et vite : une ligne rouge annonce le tir moins d'une demi-seconde avant le départ. Soyez <b>déjà en mouvement</b> — à plat ventre en terrain découvert, on ne l'esquive plus. Sinon : coupez la ligne de vue, ou enrayez le lanceur à l'IEM. Pris au filet, la mission est perdue.</li>
-            <li><span class="tag emp">IEM</span> 3 par niveau. Neutralise caméras, portails et projecteurs pendant 10 s. L'impact fait du bruit.</li>
+            <li><span class="tag pebble">Caillou</span> Lancer illimité (0,9 s de délai) : il fait du bruit <b>là où il tombe</b>. C'est le seul outil qui choisit où les gardes vont regarder.</li>
+            <li><span class="tag climb">Perchoir</span> Grimpez sur les caisses hautes (action contextuelle) : vous voyez par-dessus les obstacles, mais votre silhouette se détache et vous êtes repéré plus vite.</li>
+            <li><span class="tag body">Corps</span> Traînez un garde assommé jusqu'aux herbes, à l'ombre, dans un conduit ou un casier : caché, il ne déclenchera plus de fouille.</li>
+            <li><span class="tag emp">IEM</span> 3 par niveau. Neutralise caméras, portails, projecteurs et lanceurs de filet pendant 10 s. L'impact fait du bruit.</li>
+            <li><span class="tag exfil">Exfiltration</span> Prendre le document déclenche le second acte : des renforts entrent par là où vous êtes arrivé et les patrouilles se durcissent. Le retour n'est jamais l'aller.</li>
+            <li><span class="tag intel">Dossier</span> Un objectif secondaire facultatif est caché en zone défendue dans chaque niveau — il vaut une IEM de plus et un défi validé.</li>
             <li><span class="tag alert">Alerte</span> Repéré ≠ perdu : rompez le contact, cachez-vous, attendez la fin de la recherche. On ne vous capture qu'au contact — ou au filet.</li>
           </ul>
         </div>
@@ -131,6 +142,10 @@
       <div class="brief-head"><span id="briefNum">01</span><h2 id="briefName">CAMP D'ENTRAÎNEMENT</h2></div>
       <p id="briefText" class="brief-text"></p>
       <ul id="briefObjectives" class="brief-obj"></ul>
+      <div class="challenge-block">
+        <h3>Défis</h3>
+        <ul id="briefChallenges" class="challenges"></ul>
+      </div>
       <div class="menu">
         <button id="btnStart" class="primary">INFILTRATION</button>
         <button class="back" data-back>RETOUR</button>
@@ -165,6 +180,7 @@
       <h2 class="success">EXFILTRATION RÉUSSIE</h2>
       <div id="winStats" class="win-stats"></div>
       <div id="winRank" class="rank"></div>
+      <ul id="winChallenges" class="challenges"></ul>
       <div class="menu">
         <button id="btnNext" class="primary">NIVEAU SUIVANT</button>
         <button id="btnReplay">REJOUER</button>

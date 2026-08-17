@@ -44,6 +44,8 @@ canvas#game{position:absolute;inset:0;width:100%;height:100%;display:block;backg
   padding:6px 11px;border-radius:8px;font-weight:700;font-size:13px;letter-spacing:.06em}
 .stat .ico{font-size:14px}
 #empStat.empty{opacity:.4}
+#intelStat{opacity:.45;filter:grayscale(1)}
+#intelStat.got{opacity:1;filter:none;border-color:rgba(120,200,255,.6)}
 .icon-btn{pointer-events:auto;background:var(--panel);border:1px solid var(--line);color:var(--ink);
   border-radius:8px;padding:5px 10px;font-size:14px;cursor:pointer}
 .toast{position:absolute;left:50%;top:16%;transform:translateX(-50%);background:rgba(10,14,20,.9);
@@ -64,17 +66,18 @@ canvas#game{position:absolute;inset:0;width:100%;height:100%;display:block;backg
 .stick-base.on{opacity:1}
 .stick-knob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;
   background:rgba(200,225,250,.35);border:2px solid rgba(220,240,255,.5)}
-.btn-cluster{position:absolute;right:calc(16px + var(--safe-r));bottom:calc(18px + var(--safe-b));
-  width:190px;height:190px;pointer-events:none}
+.btn-cluster{position:absolute;right:calc(14px + var(--safe-r));bottom:calc(16px + var(--safe-b));
+  width:210px;height:180px;pointer-events:none}
 .tbtn{position:absolute;pointer-events:auto;border-radius:50%;border:2px solid rgba(160,200,240,.3);
   background:rgba(16,24,34,.7);color:var(--ink);font-size:22px;display:flex;align-items:center;justify-content:center;
   backdrop-filter:blur(4px);cursor:pointer;padding:0}
 .tbtn:active{background:rgba(70,110,150,.75);transform:scale(.94)}
-.tbtn.action{width:84px;height:84px;right:8px;bottom:8px;position:absolute;font-size:28px;border-color:rgba(240,180,41,.5)}
-.tbtn.posture{width:64px;height:64px;right:96px;bottom:22px;position:absolute}
-.tbtn.emp{width:62px;height:62px;right:16px;bottom:100px;position:absolute;font-size:20px;flex-direction:column;gap:0;border-color:rgba(74,168,216,.5)}
+.tbtn.action{width:84px;height:84px;right:6px;bottom:6px;position:absolute;font-size:28px;border-color:rgba(240,180,41,.5)}
+.tbtn.posture{width:60px;height:60px;right:98px;bottom:16px;position:absolute}
+.tbtn.emp{width:60px;height:60px;right:14px;bottom:100px;position:absolute;font-size:20px;flex-direction:column;gap:0;border-color:rgba(74,168,216,.5)}
 .tbtn.emp span{font-size:11px;font-weight:700}
-.tbtn.sprint{width:56px;height:56px;right:104px;bottom:96px;position:absolute;font-size:18px}
+.tbtn.pebble{width:54px;height:54px;right:86px;bottom:96px;position:absolute;font-size:20px;border-color:rgba(190,180,150,.5)}
+.tbtn.scout{width:48px;height:48px;right:150px;bottom:76px;position:absolute;font-size:18px}
 .tbtn.on{background:rgba(240,180,41,.5)}
 
 /* ---------------- Menus ---------------- */
@@ -111,6 +114,7 @@ h3{font-size:12px;letter-spacing:.2em;color:var(--amber);margin:16px 0 8px;text-
 .lvl.locked{opacity:.34;cursor:not-allowed}
 .lvl .done{position:absolute;top:8px;right:9px;color:var(--green);font-size:13px}
 .lvl .rk{position:absolute;top:8px;right:9px;font-size:11px;font-weight:800;color:var(--green);letter-spacing:.08em}
+.lvl .md{position:absolute;bottom:7px;right:9px;font-size:10px;color:var(--amber);letter-spacing:.06em}
 
 .howto{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:8px 28px;text-align:left}
 .keys,.mech{list-style:none;padding:0;margin:0;font-size:13px;line-height:1.6;color:#c4d4e3}
@@ -120,7 +124,8 @@ h3{font-size:12px;letter-spacing:.2em;color:var(--amber);margin:16px 0 8px;text-
 .tag{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.12em;padding:2px 7px;border-radius:4px;margin-right:6px}
 .tag.posture{background:#2b4a6b}.tag.vision{background:#5b3f7a}.tag.noise{background:#3f6b5b}
 .tag.trace{background:#6b5b3f}.tag.emp{background:#2f5f7a}.tag.alert{background:#7a2f2f}
-.tag.net{background:#5f3a5f}
+.tag.net{background:#5f3a5f}.tag.pebble{background:#5a5340}.tag.climb{background:#3f5f4f}
+.tag.body{background:#4a3a4a}.tag.exfil{background:#7a4a2f}.tag.intel{background:#2f4a6b}
 
 .brief-head{display:flex;align-items:baseline;justify-content:center;gap:14px;margin-bottom:6px}
 .brief-head span{font-size:40px;font-weight:800;color:var(--amber);line-height:1}
@@ -128,6 +133,13 @@ h3{font-size:12px;letter-spacing:.2em;color:var(--amber);margin:16px 0 8px;text-
 .brief-text{color:#bccbdb;font-size:14px;line-height:1.65;max-width:620px;margin:12px auto;text-align:left}
 .brief-obj{list-style:none;padding:0;margin:16px auto;max-width:620px;text-align:left;font-size:13px;color:#cfe0ef}
 .brief-obj li{padding:7px 12px;border-left:2px solid var(--amber);background:rgba(240,180,41,.07);margin-bottom:6px;border-radius:0 6px 6px 0;line-height:1.5}
+.challenge-block{max-width:620px;margin:0 auto}
+.challenges{list-style:none;padding:0;margin:8px auto 0;max-width:620px;text-align:left;
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px}
+.challenges li{font-size:12.5px;color:var(--muted);background:rgba(18,27,38,.6);border:1px solid var(--line);
+  padding:7px 11px;border-radius:7px;display:flex;align-items:center;gap:8px;line-height:1.35}
+.challenges li .mk{font-size:13px;flex:0 0 auto}
+.challenges li.done{color:var(--green);border-color:rgba(63,191,127,.45);background:rgba(63,191,127,.09)}
 .pause-info,.win-stats{color:var(--muted);font-size:13px;line-height:1.9;margin-bottom:6px}
 .win-stats b{color:var(--ink)}
 .rank{font-size:52px;font-weight:800;letter-spacing:.1em;margin:4px 0 6px;
@@ -142,11 +154,12 @@ h3{font-size:12px;letter-spacing:.2em;color:var(--amber);margin:16px 0 8px;text-
   #postureText{display:none}
   .tutorial{bottom:calc(206px + var(--safe-b));font-size:12.5px;max-width:92vw}
   .toast{top:22%;font-size:12.5px}
-  .btn-cluster{width:170px;height:170px}
+  .btn-cluster{width:192px;height:166px}
   .tbtn.action{width:76px;height:76px}
-  .tbtn.posture{width:58px;height:58px;right:86px;bottom:20px}
-  .tbtn.emp{width:56px;height:56px;bottom:92px}
-  .tbtn.sprint{width:50px;height:50px;right:94px;bottom:88px}
+  .tbtn.posture{width:56px;height:56px;right:88px;bottom:14px}
+  .tbtn.emp{width:56px;height:56px;bottom:96px}
+  .tbtn.pebble{width:50px;height:50px;right:78px;bottom:92px}
+  .tbtn.scout{width:44px;height:44px;right:136px;bottom:72px}
   .stick-base{width:112px;height:112px}
 }
 @media (max-height:480px){

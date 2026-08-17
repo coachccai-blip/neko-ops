@@ -57,6 +57,16 @@ export const Audio = {
   },
 
   knock() { if (!ready()) return; tone(120, 0.16, 0.5, 'sine', 60); noiseBurst(0.12, 340, 0.32, 'lowpass'); },
+  pebbleThrow() { if (!ready()) return; noiseBurst(0.07, 2600, 0.1, 'highpass'); },
+  pebbleLand(surface) {
+    if (!ready()) return;
+    if (surface === 'metal') { tone(1400, 0.1, 0.2, 'square', 700); noiseBurst(0.14, 3000, 0.16, 'bandpass'); }
+    else if (surface === 'snow' || surface === 'mud') noiseBurst(0.1, 500, 0.16, 'lowpass');
+    else { tone(700, 0.07, 0.16, 'triangle', 380); noiseBurst(0.09, 1600, 0.14, 'bandpass'); }
+  },
+  climb() { if (!ready()) return; noiseBurst(0.22, 800, 0.14, 'bandpass'); },
+  land() { if (!ready()) return; tone(150, 0.12, 0.2, 'sine', 70); noiseBurst(0.1, 600, 0.14, 'lowpass'); },
+  drag() { if (!ready()) return; noiseBurst(0.3, 420, 0.1, 'lowpass'); },
   pickup() { if (!ready()) return; tone(660, 0.09, 0.24); setTimeout(() => tone(990, 0.16, 0.22), 90); },
   knockout() { if (!ready()) return; noiseBurst(0.16, 220, 0.42, 'lowpass'); tone(90, 0.2, 0.3, 'sine', 45); },
   empThrow() { if (!ready()) return; noiseBurst(0.09, 1800, 0.18, 'bandpass'); },

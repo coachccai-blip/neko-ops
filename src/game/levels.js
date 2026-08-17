@@ -10,6 +10,7 @@ export const LEVELS = [
   /* ------------------------------ 1 ------------------------------ */
   {
     name: "CAMP D'ENTRAÎNEMENT",
+    reinforcements: 1,
     env: 'day',
     ambient: 1,
     emp: 0,
@@ -21,6 +22,10 @@ export const LEVELS = [
       { at: 'seen', text: "Un <b>?</b> apparaît : la sentinelle vous soupçonne. Sortez du cône ou accroupissez-vous derrière une caisse basse." },
       { at: 'doc', text: "Document récupéré. Direction la zone d'exfiltration <b>verte</b>, au nord-ouest." },
       { at: 'net', text: "En alerte, ils tirent des <b>filets</b>. La ligne rouge annonce le tir : déplacez-vous latéralement ou coupez la ligne de vue." },
+      { at: 'scout', text: "Maintenez <b>Tab</b> (ou 👁 au tactile) pour reculer la caméra et repérer les patrouilles avant d'avancer." },
+      { at: 'pebble', text: "Le <b>caillou</b> (clic gauche / 🪨) fait du bruit là où il tombe : c'est vous qui choisissez où ils regardent." },
+      { at: 'climb', text: "Perché sur une caisse, vous voyez par-dessus les obstacles — mais eux aussi vous voient de loin." },
+      { at: 'exfil', text: "Le vol est constaté : des <b>renforts</b> arrivent par l'entrée et les patrouilles se durcissent. Le retour n'est pas l'aller." },
     ],
     map: [
       "########################################",
@@ -44,6 +49,7 @@ export const LEVELS = [
       "#......................................#",
       "########################################",
     ],
+    intel: [34, 13],
     guards: [
       { p: [[19, 10]], dir: 180, fov: 72, range: 8, scan: 55 },
       { p: [[31, 12]], dir: 270, fov: 72, range: 8, scan: 60 },
@@ -62,6 +68,8 @@ export const LEVELS = [
     hints: [
       { at: 'start', text: "Collez-vous à un mur et appuyez sur <b>E</b> : le bruit attire le garde le plus proche. La diversion est une arme." },
       { at: 'nearGuardBack', text: "Vous êtes dans son dos : <b>E</b> pour l'assommer." },
+      { at: 'drag', text: "Traînez le corps jusqu'aux herbes, à l'ombre ou dans un casier : caché, il ne déclenchera pas de fouille." },
+      { at: 'exfil', text: "Renforts en approche par l'entrée. Cherchez une autre voie que celle de l'aller." },
     ],
     map: [
       "########################################",
@@ -89,6 +97,7 @@ export const LEVELS = [
       "#SMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM.#",
       "########################################",
     ],
+    intel: [20, 10],
     guards: [
       { p: [[3, 4], [30, 4]], pingpong: true, wait: 2.0, fov: 76, range: 8.5, speed: 55 },
       { p: [[30, 15], [3, 15]], pingpong: true, wait: 2.0, fov: 76, range: 8.5, speed: 55 },
@@ -137,6 +146,7 @@ export const LEVELS = [
       "#nnnnnnnnnnnnnnnnnnnnnnnnnnnEEEEnnnnnnn#",
       "########################################",
     ],
+    intel: [7, 6],
     guards: [
       { p: [[3, 2], [16, 2], [16, 11], [3, 11]], start: 1, wait: 1.4, fov: 76, range: 8.5, speed: 56 },
       { p: [[22, 2], [36, 2], [36, 13], [22, 13]], wait: 1.6, fov: 76, range: 9, speed: 54 },
@@ -184,6 +194,7 @@ export const LEVELS = [
       "#.................................EEEE.#",
       "########################################",
     ],
+    intel: [35, 6],
     guards: [
       { p: [[3, 1], [36, 1]], start: 1, pingpong: true, wait: 1.6, fov: 76, range: 8.5, speed: 56 },
       { p: [[2, 12], [36, 12]], pingpong: true, wait: 1.4, fov: 76, range: 9, speed: 58 },
@@ -237,6 +248,7 @@ export const LEVELS = [
       "#ggggmmmmmmmmmmmmmmmmmmmmmmmmmssEEEEmmm#",
       "########################################",
     ],
+    intel: [20, 5],
     guards: [
       { p: [[2, 9], [36, 9]], pingpong: true, wait: 2.6, fov: 72, range: 8, speed: 54 },
       { p: [[12, 12], [12, 21], [30, 21], [30, 12]], wait: 1.8, fov: 72, range: 8, speed: 50 },
@@ -285,6 +297,7 @@ export const LEVELS = [
       "#MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMEEE.MMMM#",
       "########################################",
     ],
+    intel: [8, 16],
     guards: [
       { p: [[2, 2], [2, 21], [37, 21], [37, 2]], start: 1, wait: 1.2, fov: 76, range: 8.5, speed: 58 },
       { p: [[2, 4], [2, 21], [37, 21], [37, 4]], wait: 1.2, fov: 76, range: 8.5, speed: 58, start: 2 },
@@ -336,6 +349,7 @@ export const LEVELS = [
       "#....EEE...............................#",
       "########################################",
     ],
+    intel: [36, 7],
     guards: [
       { p: [[2, 4], [36, 4]], start: 1, pingpong: true, wait: 1.4, fov: 78, range: 9, speed: 58 },
       { p: [[36, 10], [2, 10]], pingpong: true, wait: 1.4, fov: 78, range: 9, speed: 58 },
@@ -387,6 +401,7 @@ export const LEVELS = [
       "#..EEE.......#............#............#",
       "########################################",
     ],
+    intel: [21, 12],
     guards: [
       { p: [[6, 2], [6, 21]], start: 1, pingpong: true, wait: 1.6, fov: 76, range: 8.5, speed: 55 },
       { p: [[19, 21], [19, 2]], pingpong: true, wait: 1.6, fov: 76, range: 8.5, speed: 55 },
@@ -445,6 +460,7 @@ export const LEVELS = [
       "#nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn#",
       "########################################",
     ],
+    intel: [20, 16],
     guards: [
       { p: [[3, 3], [35, 3]], start: 1, pingpong: true, wait: 1.6, fov: 78, range: 9, speed: 56 },
       { p: [[3, 20], [35, 20]], pingpong: true, wait: 1.6, fov: 78, range: 9, speed: 56 },
@@ -463,6 +479,7 @@ export const LEVELS = [
   /* ------------------------------ 10 ----------------------------- */
   {
     name: 'QUARTIER GÉNÉRAL',
+    reinforcements: 3,
     env: 'night',
     ambient: 0.72,
     emp: 3,
@@ -501,6 +518,7 @@ export const LEVELS = [
       "#...........................EEEE.......#",
       "########################################",
     ],
+    intel: [30, 6],
     guards: [
       { p: [[2, 2], [37, 2]], start: 1, pingpong: true, wait: 1.2, fov: 78, range: 9, speed: 58 },
       { p: [[37, 20], [2, 20]], pingpong: true, wait: 1.2, fov: 78, range: 9, speed: 58 },

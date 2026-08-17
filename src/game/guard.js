@@ -79,6 +79,8 @@ export class Guard {
     this.route = null;
     this.downTimer = permanent ? Infinity : duration;
     this.discovered = false;
+    this.hiddenBody = false;
+    this.dragged = false;
     this.netAim = 0;
     this.netHold = false;
     this.trailPoint = null;
@@ -154,9 +156,9 @@ export class Guard {
     const decay = this.state === STATE.ALERT ? 0.15 : this.state === STATE.SEARCH ? 0.25 : 0.42;
     this.suspicion = Math.max(0, this.suspicion - decay * dt);
 
-    // Découverte d'un corps
+    // Découverte d'un corps (un corps caché ou en cours de déplacement ne compte pas)
     for (const g of world.guards) {
-      if (g === this || !g.isDown || g.discovered) continue;
+      if (g === this || !g.isDown || g.discovered || g.hiddenBody) continue;
       if (this.canSee(g.x, g.y, 0, world) && dist2(this.x, this.y, g.x, g.y) < (this.range * 0.75) ** 2) {
         g.discovered = true;
         world.toast('Un corps a été découvert !');

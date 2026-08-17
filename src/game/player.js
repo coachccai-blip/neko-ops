@@ -1,6 +1,6 @@
 // Le chat opérateur : postures, déplacement, bruit de pas, empreintes.
 import { clamp, lerp, approachAngle, wrapAngle } from '../core/util.js';
-import { TILE, T } from './tiles.js';
+import { TILE, T, HEIGHT } from './tiles.js';
 import { Audio } from '../core/audio.js';
 
 export const POSTURE = { STAND: 2, CROUCH: 1, PRONE: 0 };
@@ -13,6 +13,7 @@ export const POSTURE_DATA = {
 
 const BASE_SPEED = 122;     // px/s debout en marche
 const SPRINT_MULT = 1.62;
+const CLIMB_TIME = 0.42;    // durée du hissage sur une caisse
 
 export class Player {
   constructor(x, y) {
@@ -34,14 +35,21 @@ export class Player {
     this.footTimer = 0;
     this.footSide = 1;
     this.aimHeat = 0;
+    this.elevated = false;     // perché sur une caisse
+    this.climbT = 0;           // animation de hissage
+    this.climbFrom = null;
+    this.climbTo = null;
+    this.dragging = null;      // garde inconscient traîné
   }
 
-  get height() { return this.posture; }
+  get height() { return this.elevated ? HEIGHT.PERCHED : this.posture; }
   get radius() { return POSTURE_DATA[this.posture].radius; }
   get data() { return POSTURE_DATA[this.posture]; }
 
   setPosture(p, world) {
     if (p === this.posture) return;
+    if (this.elevated) { world.toast('Impossible de changer de posture sur une caisse.'); return; }
+    if (this.dragging) { world.toast('Lâchez le corps d\'abord.'); return; }
     // Impossible de se relever dans un conduit
     if (p > POSTURE.PRONE) {
       const tile = world.grid.atPx(this.x, this.y);
@@ -60,6 +68,17 @@ export class Player {
   }
 
   update(dt, input, world) {
+    // Hissage en cours : le chat n'est pas contrôlable pendant l'ascension
+    if (this.climbT > 0) {
+      this.climbT -= dt;
+      const k = clamp(1 - this.climbT / CLIMB_TIME, 0, 1);
+      this.x = lerp(this.climbFrom.x, this.climbTo.x, k);
+      this.y = lerp(this.climbFrom.y, this.climbTo.y, k);
+      this.moveSpeed = 0;
+      if (this.climbT <= 0) { this.elevated = true; this.climbT = 0; }
+      return;
+    }
+    if (this.elevated || this.dragging) this.posture = POSTURE.STAND;
     this.postureBlend = lerp(this.postureBlend, this.posture, 1 - Math.pow(0.001, dt));
     this.tailPhase += dt * (1.4 + this.stress * 4);
     this.stress = Math.max(0, this.stress - dt * 0.35);
@@ -72,6 +91,8 @@ export class Player {
     const sprinting = this.sprint && this.posture === POSTURE.STAND && mag > 0.6;
 
     let speed = BASE_SPEED * d.speed * (sprinting ? SPRINT_MULT : 1);
+    if (this.dragging) speed *= 0.5;          // un corps, ça pèse
+    if (this.elevated) speed *= 0.75;         // en équilibre sur les caisses
     // Les surfaces molles freinent un peu
     const surf = world.grid.infoPx(this.x, this.y).surface;
     if (surf === 'mud') speed *= 0.82;
@@ -85,6 +106,21 @@ export class Player {
       this.angle = approachAngle(this.angle, target, dt * 13);
     } else {
       this.vx *= Math.pow(0.0001, dt); this.vy *= Math.pow(0.0001, dt);
+    }
+
+    // Depuis le sommet d'une caisse, se diriger vers le sol fait sauter en bas.
+    // La sonde doit dépasser le rayon du chat, sinon la collision le colle au bord
+    // de la caisse et il ne descend jamais.
+    if (this.elevated && (this.vx || this.vy)) {
+      const len = Math.hypot(this.vx, this.vy) || 1;
+      const ahead = this.radius + 6;
+      const nx = this.x + (this.vx / len) * ahead;
+      const ny = this.y + (this.vy / len) * ahead;
+      if (world.grid.atPx(nx, ny) !== T.HIGH && world.grid.walkablePx(nx, ny, POSTURE.STAND)) {
+        this.elevated = false;
+        this.x = nx; this.y = ny;          // on atterrit devant la caisse
+        world.onDescend(this);
+      }
     }
 
     // Déplacement avec collisions séparées par axe (glisse le long des murs)
@@ -122,7 +158,9 @@ export class Player {
     if (this.stepPhase >= 1) {
       this.stepPhase -= 1;
       const info = world.grid.infoPx(this.x, this.y);
-      const surfMul = info.surface === 'metal' ? 1.35 : info.surface === 'snow' ? 0.7 : info.surface === 'mud' ? 0.78 : info.surface === 'grass' ? 0.95 : 1;
+      const surfMul = info.surface === 'metal' ? 1.35 : info.surface === 'snow' ? 0.7
+        : info.surface === 'mud' ? 0.78 : info.surface === 'grass' ? 0.95
+          : info.surface === 'wood' ? 1.15 : 1;
       let radius = 116 * this.data.noise * surfMul * (sprinting ? 1.75 : 1);
       radius *= this.moveSpeed / (BASE_SPEED * this.data.speed * (sprinting ? SPRINT_MULT : 1)) || 1;
       if (radius > 12) world.emitNoise(this.x, this.y, radius, 'step', this);
@@ -154,6 +192,8 @@ export class Player {
     }
     if (this.sprintingNow) visibility *= 1.45;
     else if (this.moveSpeed < 4) visibility *= 0.75;   // immobile = plus discret
+    if (this.elevated) visibility *= 1.4;              // en hauteur, on se détache
+    if (this.dragging) visibility *= 1.2;
     const light = world.lightAt(this.x, this.y);
     visibility *= lerp(0.55, 1.55, clamp(light, 0, 1));
     return clamp(visibility, 0.02, 2.4);
@@ -162,7 +202,16 @@ export class Player {
   /** Totalement invisible : allongé dans les hautes herbes, ou dans un casier. */
   isFullyHidden(world) {
     if (this.hiding) return true;
+    if (this.elevated) return false;
     const t = world.grid.atPx(this.x, this.y);
     return t === T.GRASS && this.posture === POSTURE.PRONE;
+  }
+
+  /** Démarre le hissage sur une caisse voisine. */
+  climbTo_(target) {
+    this.climbFrom = { x: this.x, y: this.y };
+    this.climbTo = { x: target.x, y: target.y };
+    this.climbT = CLIMB_TIME;
+    this.angle = Math.atan2(target.y - this.y, target.x - this.x);
   }
 }

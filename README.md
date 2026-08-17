@@ -20,14 +20,17 @@ npm start          # sert le dossier sur http://localhost:8080
 | `Maj` | Sprint (bruit maximal) |
 | `C` / `X` / `Espace` | Accroupi / allongé / debout |
 | `E` | Action contextuelle : ramasser, assommer, frapper un mur, casier |
+| Clic gauche maintenu (ou `G`) | Viser un caillou — relâcher pour lancer |
 | Clic droit maintenu (ou `F`) | Viser la grenade IEM — relâcher pour lancer |
+| `Tab` / `V` maintenu | Repérage : la caméra recule |
 | `R` / `Échap` | Reprendre au checkpoint / pause |
 
-Manette : stick gauche déplacement, `L3`/`LB` sprint, `A` posture, `B` debout, `X` action,
-`RT` + stick droit visée IEM.
+Manette : stick gauche déplacement, `L3` sprint, `A` posture, `B` debout, `X` action,
+`RT` + stick droit visée IEM, `LT` caillou, `LB` maintenu repérage.
 
-Tactile : joystick virtuel à gauche ; à droite sprint, posture, action contextuelle et IEM
-(maintenir, glisser pour viser, relâcher pour lancer). Le bouton posture fait défiler
+Tactile : joystick virtuel à gauche ; à droite repérage (👁), caillou, posture, action
+contextuelle et IEM (maintenir, glisser pour viser, relâcher pour lancer). Le sprint
+s'obtient en poussant le joystick à fond. Le bouton posture fait défiler
 debout → accroupi → allongé → debout à chaque appui, et son icône affiche la posture en cours.
 
 ## Systèmes implémentés
@@ -59,7 +62,26 @@ debout → accroupi → allongé → debout à chaque appui, et son icône affic
   Pris au filet, la mission est perdue — on recommence au checkpoint ou au début du niveau.
 - Capture au contact pendant l'alerte, ou au filet ; le niveau reprend au checkpoint.
 - **Assommage par l'arrière**, définitif sur les premiers niveaux puis temporaire ; un corps
-  découvert déclenche une phase de recherche.
+  découvert déclenche une phase de recherche — sauf si vous l'avez **traîné** jusqu'aux hautes
+  herbes, à l'ombre, dans un conduit ou un casier. Traîner divise votre vitesse par deux.
+- **Caillou** — lancer illimité (0,9 s de délai), visée en arc : il fait du bruit là où il
+  tombe. C'est le seul outil qui choisit où les gardes vont regarder.
+- **Perchoir** — le chat se hisse sur les caisses hautes (hauteur 3 dans le système
+  d'occultation) : il voit par-dessus ce qui masque tout le monde, mais sa silhouette se
+  détache et il est repéré 40 % plus vite. Marcher vers le vide fait sauter au sol, avec le
+  bruit que ça implique.
+- **Exfiltration en second acte** — prendre le document déclenche l'arrivée de renforts par
+  l'entrée du niveau (1 à 3 selon la progression), durcit toutes les patrouilles et, à partir
+  du niveau 3, lance une fouille immédiate. Le retour n'est jamais l'aller.
+- **Repérage** — maintenir la touche recule la caméra et allonge l'anticipation : la phase
+  « observer et planifier » devient jouable sans mini-radar.
+- **Objectif secondaire** — un dossier facultatif est caché en zone défendue dans chaque
+  niveau ; il vaut une grenade IEM de plus et un défi validé.
+- **Défis par niveau** — fantôme (jamais repéré), sans les mains (aucun assommage), éclair
+  (sous le temps par) et dossier secondaire, affichés au briefing et validés à l'arrivée.
+- **Retours** — ralenti de 0,34 s et à-coup de zoom au moment de la détection ; flèches en
+  bord d'écran vers les gardes hors-champ qui vous cherchent (et eux seuls : ce n'est pas
+  un radar).
 - **Grenades IEM** — 3 par niveau, visée en arc, neutralisent caméras, portails,
   projecteurs et lanceurs de filet 10 secondes dans leur rayon, et font du bruit à l'impact.
 - **Checkpoints** à l'entrée et après la récupération du document.

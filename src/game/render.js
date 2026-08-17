@@ -52,8 +52,9 @@ export class Renderer {
    * Légèrement plus serré en intérieur (couloirs), plus large en extérieur.
    */
   targetZoom(world) {
-    const tiles = world.level.env === 'indoor' ? 16.5 : 18.5;
-    const z = clamp(Math.min(this.w, this.h) / (TILE * tiles), 0.58, 1.4);
+    // Repérage : on recule pour lire la scène, au prix de la précision.
+    const tiles = (world.level.env === 'indoor' ? 16.5 : 18.5) * (this.scouting ? 1.55 : 1);
+    const z = clamp(Math.min(this.w, this.h) / (TILE * tiles), 0.42, 1.4);
     // On ne descend pas sous le zoom qui remplit l'écran (une marge de quelques
     // tuiles hors carte est tolérée) : pas de grandes bandes vides en portrait.
     const m = 2 * MARGIN;
@@ -64,13 +65,15 @@ export class Renderer {
   update(dt, world) {
     const p = world.player;
     // Caméra centrée, légèrement anticipative dans la direction du regard
-    const lead = 46 * (p.moveSpeed > 8 ? 1 : 0.35);
+    const lead = (this.scouting ? 150 : 46) * (p.moveSpeed > 8 || this.scouting ? 1 : 0.35);
     const tx = p.x + Math.cos(p.angle) * lead;
     const ty = p.y + Math.sin(p.angle) * lead;
     const k = 1 - Math.pow(0.0015, dt);
     this.cam.x = lerp(this.cam.x, tx, k);
     this.cam.y = lerp(this.cam.y, ty, k);
-    this.cam.zoom = lerp(this.cam.zoom || 1, this.targetZoom(world), 1 - Math.pow(0.02, dt));
+    this.punch = Math.max(0, (this.punch || 0) - dt * 2.6);
+    const target = this.targetZoom(world) * (1 + this.punch * 0.1);
+    this.cam.zoom = lerp(this.cam.zoom || 1, target, 1 - Math.pow(this.scouting ? 0.0005 : 0.02, dt));
 
     // Bornage sur la carte, avec une petite marge hors les murs
     const halfW = this.w / (2 * this.cam.zoom), halfH = this.h / (2 * this.cam.zoom);
@@ -104,7 +107,9 @@ export class Renderer {
     this.drawNoises(ctx, world);
     this.drawBlocks(ctx, world, pal, view);
     this.drawDocument(ctx, world);
+    this.drawIntel(ctx, world);
     this.drawGrenades(ctx, world);
+    this.drawPebbles(ctx, world);
     this.drawNetAiming(ctx, world);
     this.drawGuards(ctx, world);
     this.drawNets(ctx, world);
@@ -116,6 +121,7 @@ export class Renderer {
 
     ctx.restore();
     this.drawVignette(ctx, world);
+    this.drawThreatArrows(ctx, world);
   }
 
   viewBounds() {
@@ -373,6 +379,39 @@ export class Renderer {
     ctx.restore();
   }
 
+  drawIntel(ctx, world) {
+    if (!world.intelPos || world.hasIntel) return;
+    const d = world.intelPos;
+    const t = world.time * 2.2;
+    ctx.save();
+    ctx.translate(d.x, d.y + Math.sin(t) * 1.8);
+    ctx.rotate(Math.sin(t * 0.5) * 0.12);
+    ctx.shadowColor = 'rgba(120,200,255,.8)'; ctx.shadowBlur = 12;
+    ctx.fillStyle = '#2f4a5e';
+    ctx.fillRect(-8, -6, 16, 12);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#7fd8ff';
+    ctx.fillRect(-8, -6, 16, 3);
+    ctx.strokeStyle = '#9fe4ff'; ctx.lineWidth = 1;
+    ctx.strokeRect(-7.5, -5.5, 15, 11);
+    ctx.restore();
+  }
+
+  drawPebbles(ctx, world) {
+    for (const p of world.pebbles) {
+      ctx.fillStyle = 'rgba(0,0,0,.25)';
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, 3.5, 2, 0, 0, TAU); ctx.fill();
+      ctx.save();
+      ctx.translate(p.x, p.y - (p.arc || 0));
+      ctx.rotate(p.spin);
+      ctx.fillStyle = '#8b8378';
+      ctx.beginPath(); ctx.ellipse(0, 0, 3.6, 3, 0, 0, TAU); ctx.fill();
+      ctx.strokeStyle = 'rgba(20,24,28,.6)'; ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   drawGrenades(ctx, world) {
     for (const g of world.grenades) {
       ctx.save();
@@ -466,6 +505,7 @@ export class Renderer {
       ctx.save();
       ctx.translate(g.x, g.y);
       if (g.isDown) {
+        if (g.hiddenBody) ctx.globalAlpha = 0.4;
         ctx.fillStyle = 'rgba(0,0,0,.3)';
         ctx.beginPath(); ctx.ellipse(0, 3, 15, 9, g.angle, 0, TAU); ctx.fill();
         ctx.rotate(g.angle);
@@ -474,10 +514,11 @@ export class Renderer {
         ctx.fillStyle = '#8b95a3';
         ctx.beginPath(); ctx.arc(-9, 0, 5.5, 0, TAU); ctx.fill();
         ctx.restore();
-        // croix d'inconscience
+        // croix d'inconscience — l'œil barré signale un corps mis à l'abri
         ctx.fillStyle = 'rgba(255,255,255,.5)';
         ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText('×', g.x, g.y - 14);
+        ctx.fillText(g.hiddenBody ? '🙈' : '×', g.x, g.y - 14);
+        ctx.globalAlpha = 1;
         continue;
       }
 
@@ -519,6 +560,14 @@ export class Renderer {
   /* ------------------------------ Joueur ------------------------------ */
   drawPlayer(ctx, world) {
     const p = world.player;
+    // Lien visible vers le corps traîné
+    if (p.dragging) {
+      ctx.strokeStyle = 'rgba(220,200,170,.55)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.dragging.x, p.dragging.y); ctx.stroke();
+      ctx.setLineDash([]);
+    }
     if (p.hiding) {
       ctx.fillStyle = 'rgba(120,200,255,.5)';
       ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
@@ -532,10 +581,17 @@ export class Renderer {
 
     ctx.save();
     ctx.translate(p.x, p.y);
-    ctx.fillStyle = 'rgba(0,0,0,.34)';
-    ctx.beginPath(); ctx.ellipse(1.5, 2.5, len * 0.95, wid * 0.95, p.angle, 0, TAU); ctx.fill();
+    // Perché : l'ombre s'éloigne et la silhouette grossit — on lit la hauteur.
+    const lift = p.elevated ? 5 : 0;
+    ctx.fillStyle = p.elevated ? 'rgba(0,0,0,.45)' : 'rgba(0,0,0,.34)';
+    ctx.beginPath(); ctx.ellipse(1.5 + lift, 2.5 + lift, len * 0.95, wid * 0.95, p.angle, 0, TAU); ctx.fill();
+    if (p.climbT > 0 || p.elevated) {
+      ctx.strokeStyle = 'rgba(200,230,255,.35)'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(0, 0, len + 6, 0, TAU); ctx.stroke();
+    }
+    ctx.translate(-lift * 0.5, -lift * 0.5);
     ctx.rotate(p.angle);
-    ctx.scale(scale, scale);
+    ctx.scale(scale * (p.elevated ? 1.12 : 1), scale * (p.elevated ? 1.12 : 1));
 
     // Queue (animée par le stress et la posture)
     const tail = Math.sin(p.tailPhase) * (0.35 + p.stress * 0.5);
@@ -699,15 +755,17 @@ export class Renderer {
   /* ------------------------- Visée de la grenade ------------------------- */
   drawAim(ctx, world, aim) {
     const p = world.player;
-    if (p.emp <= 0) return;
-    const maxRange = 6.2 * TILE * clamp(aim.power, 0.25, 1);
+    const pebble = aim.kind === 'pebble';
+    if (!pebble && p.emp <= 0) return;
+    const col = pebble ? '190,180,150' : '130,220,255';
+    const maxRange = (pebble ? 8.5 : 6.2) * TILE * clamp(aim.power, 0.25, 1);
     const a = Math.atan2(aim.dy, aim.dx);
     const d = Math.max(TILE * 0.6, world.grid.rayCast(p.x, p.y, a, maxRange, 2));
     const tx = p.x + Math.cos(a) * d, ty = p.y + Math.sin(a) * d;
 
     ctx.save();
     ctx.setLineDash([6, 6]);
-    ctx.strokeStyle = 'rgba(130,220,255,.75)';
+    ctx.strokeStyle = `rgba(${col},.75)`;
     ctx.lineWidth = 2;
     ctx.beginPath();
     // trajectoire en arc
@@ -720,12 +778,14 @@ export class Renderer {
     }
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.strokeStyle = 'rgba(130,220,255,.9)';
+    ctx.strokeStyle = `rgba(${col},.9)`;
     ctx.beginPath(); ctx.arc(tx, ty, 6, 0, TAU); ctx.stroke();
-    ctx.fillStyle = 'rgba(130,220,255,.14)';
-    ctx.beginPath(); ctx.arc(tx, ty, 3.4 * TILE, 0, TAU); ctx.fill();
-    ctx.strokeStyle = 'rgba(130,220,255,.35)';
-    ctx.beginPath(); ctx.arc(tx, ty, 3.4 * TILE, 0, TAU); ctx.stroke();
+    // Rayon d'effet : zone IEM ou portée du bruit du caillou
+    const r = pebble ? 168 : 3.4 * TILE;
+    ctx.fillStyle = `rgba(${col},.12)`;
+    ctx.beginPath(); ctx.arc(tx, ty, r, 0, TAU); ctx.fill();
+    ctx.strokeStyle = `rgba(${col},.32)`;
+    ctx.beginPath(); ctx.arc(tx, ty, r, 0, TAU); ctx.stroke();
     ctx.restore();
   }
 
@@ -757,6 +817,44 @@ export class Renderer {
         ctx.fillStyle = `rgba(240,180,41,${(s - 0.15) * 0.12})`;
         ctx.fillRect(0, 0, this.w, this.h);
       }
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Flèches en bord d'écran vers les gardes hors-champ qui vous soupçonnent.
+   * Volontairement limitées à ceux qui vous cherchent : ce n'est pas un radar.
+   */
+  drawThreatArrows(ctx, world) {
+    ctx.save();
+    ctx.scale(this.dpr, this.dpr);
+    const m = 26;
+    for (const g of world.guards) {
+      if (g.isDown) continue;
+      const hot = g.state === STATE.ALERT || g.state === STATE.SEARCH ||
+        g.state === STATE.TRACKING || g.suspicion > 0.3;
+      if (!hot) continue;
+      const s = this.worldToScreen(g.x, g.y);
+      if (s.x > m && s.x < this.w - m && s.y > m && s.y < this.h - m) continue;
+
+      const cx = this.w / 2, cy = this.h / 2;
+      const a = Math.atan2(s.y - cy, s.x - cx);
+      // projection sur le rectangle intérieur
+      const hw = this.w / 2 - m, hh = this.h / 2 - m;
+      const t = Math.min(hw / Math.abs(Math.cos(a) || 1e-6), hh / Math.abs(Math.sin(a) || 1e-6));
+      const px = cx + Math.cos(a) * t, py = cy + Math.sin(a) * t;
+
+      const color = g.state === STATE.ALERT ? 'rgba(224,80,63,.92)'
+        : g.state === STATE.SEARCH ? 'rgba(255,150,70,.85)'
+          : g.state === STATE.TRACKING ? 'rgba(245,165,60,.85)' : 'rgba(240,180,41,.8)';
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(a);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(11, 0); ctx.lineTo(-6, -7); ctx.lineTo(-3, 0); ctx.lineTo(-6, 7);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
     }
     ctx.restore();
   }

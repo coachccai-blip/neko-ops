@@ -4,7 +4,9 @@ import { clamp } from './util.js';
 export const Input = {
   move: { x: 0, y: 0 },          // vecteur de déplacement normalisé
   sprint: false,
-  aim: { active: false, dx: 1, dy: 0, power: 1 }, // visée IEM
+  aim: { active: false, dx: 1, dy: 0, power: 1 }, // visée du lancer
+  aimKind: 'emp',                                 // 'emp' ou 'pebble'
+  scout: false,                                   // repérage : caméra reculée
   // impulsions consommables (une seule lecture)
   pressed: { action: false, stand: false, crouch: false, prone: false, cyclePosture: false, pause: false, restart: false, throw: false },
   pointer: { x: 0, y: 0, inCanvas: false },
@@ -44,7 +46,7 @@ export function initInput(canvas) {
 
   addEventListener('keyup', e => {
     Input._keys.delete(e.code);
-    if (e.code === 'KeyF' && Input.aim.active && !Input.usingTouch) Input.pressed.throw = true;
+    if ((e.code === 'KeyF' || e.code === 'KeyG') && Input.aim.active && !Input.usingTouch) Input.pressed.throw = true;
   });
 
   addEventListener('blur', () => { Input._keys.clear(); Input.aim.active = false; });
@@ -58,9 +60,13 @@ export function initInput(canvas) {
     Input.usingTouch = false;
   });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
-  canvas.addEventListener('mousedown', e => { if (e.button === 2) { Input._mouseAim = true; e.preventDefault(); } });
+  canvas.addEventListener('mousedown', e => {
+    if (e.button === 2) { Input._mouseAim = true; e.preventDefault(); }
+    else if (e.button === 0) { Input._mousePebble = true; e.preventDefault(); }
+  });
   addEventListener('mouseup', e => {
     if (e.button === 2 && Input._mouseAim) { Input._mouseAim = false; if (Input.aim.active) Input.pressed.throw = true; }
+    if (e.button === 0 && Input._mousePebble) { Input._mousePebble = false; if (Input.aim.active) Input.pressed.throw = true; }
   });
 
   initTouch();
@@ -118,38 +124,44 @@ function initTouch() {
   tap('tAction', () => { Input.pressed.action = true; });
   tap('tPosture', () => { Input.pressed.cyclePosture = true; });
 
-  const sprintBtn = document.getElementById('tSprint');
-  const toggleSprint = e => {
-    Input._sprintLatch = !Input._sprintLatch;
-    Input.sprint = Input._sprintLatch;
-    sprintBtn.classList.toggle('on', Input._sprintLatch);
-    e.preventDefault();
-  };
-  sprintBtn.addEventListener('touchstart', toggleSprint, { passive: false });
-  sprintBtn.addEventListener('mousedown', toggleSprint);
+  // Repérage : maintenir pour reculer la caméra et voir venir.
+  const scoutBtn = document.getElementById('tScout');
+  const scoutOn = e => { Input.usingTouch = true; Input.scout = true; scoutBtn.classList.add('on'); e.preventDefault(); };
+  const scoutOff = () => { Input.scout = false; scoutBtn.classList.remove('on'); };
+  scoutBtn.addEventListener('touchstart', scoutOn, { passive: false });
+  scoutBtn.addEventListener('touchend', scoutOff);
+  scoutBtn.addEventListener('touchcancel', scoutOff);
+  scoutBtn.addEventListener('mousedown', scoutOn);
+  addEventListener('mouseup', scoutOff);
 
-  // IEM : maintenir le bouton, glisser pour viser, relâcher pour lancer.
-  const empBtn = document.getElementById('tEmp');
-  let empId = null, ex = 0, ey = 0;
-  const empStart = (id, x, y) => {
-    empId = id; ex = x; ey = y;
-    Input.usingTouch = true;
-    Input._touchAimHold = true;
-    Input.aim.dx = 0; Input.aim.dy = -1; Input.aim.power = 0.55;
+  // Lancers : maintenir le bouton, glisser pour viser, relâcher pour lancer.
+  // Même geste pour le caillou et l'IEM, seul `aimKind` change.
+  const bindThrow = (btnId, kind) => {
+    const btn = document.getElementById(btnId);
+    let id = null, ox = 0, oy = 0;
+    const start = (touchId, x, y) => {
+      id = touchId; ox = x; oy = y;
+      Input.usingTouch = true;
+      Input._touchAimHold = true;
+      Input.aimKind = kind;
+      Input.aim.dx = 0; Input.aim.dy = -1; Input.aim.power = 0.55;
+    };
+    const move = (x, y) => {
+      const dx = x - ox, dy = y - oy, len = Math.hypot(dx, dy);
+      if (len > 12) { Input.aim.dx = dx / len; Input.aim.dy = dy / len; Input.aim.power = Math.min(1, len / 96); }
+    };
+    const end = () => { id = null; Input._touchAimHold = false; Input._touchThrowRequested = true; };
+    btn.addEventListener('touchstart', e => { const t = e.changedTouches[0]; start(t.identifier, t.clientX, t.clientY); e.preventDefault(); }, { passive: false });
+    btn.addEventListener('touchmove', e => { for (const t of e.changedTouches) if (t.identifier === id) move(t.clientX, t.clientY); e.preventDefault(); }, { passive: false });
+    const stop = e => { for (const t of e.changedTouches) if (t.identifier === id) end(); };
+    btn.addEventListener('touchend', stop);
+    btn.addEventListener('touchcancel', stop);
+    btn.addEventListener('mousedown', e => { start('m', e.clientX, e.clientY); e.preventDefault(); });
+    addEventListener('mousemove', e => { if (id === 'm') move(e.clientX, e.clientY); });
+    addEventListener('mouseup', () => { if (id === 'm') end(); });
   };
-  const empMove = (x, y) => {
-    const dx = x - ex, dy = y - ey, len = Math.hypot(dx, dy);
-    if (len > 12) { Input.aim.dx = dx / len; Input.aim.dy = dy / len; Input.aim.power = Math.min(1, len / 96); }
-  };
-  const empEnd = () => { empId = null; Input._touchAimHold = false; Input._touchThrowRequested = true; };
-  empBtn.addEventListener('touchstart', e => { const t = e.changedTouches[0]; empStart(t.identifier, t.clientX, t.clientY); e.preventDefault(); }, { passive: false });
-  empBtn.addEventListener('touchmove', e => { for (const t of e.changedTouches) if (t.identifier === empId) empMove(t.clientX, t.clientY); e.preventDefault(); }, { passive: false });
-  const empStop = e => { for (const t of e.changedTouches) if (t.identifier === empId) empEnd(); };
-  empBtn.addEventListener('touchend', empStop);
-  empBtn.addEventListener('touchcancel', empStop);
-  empBtn.addEventListener('mousedown', e => { empStart('m', e.clientX, e.clientY); e.preventDefault(); });
-  addEventListener('mousemove', e => { if (empId === 'm') empMove(e.clientX, e.clientY); });
-  addEventListener('mouseup', () => { if (empId === 'm') empEnd(); });
+  bindThrow('tEmp', 'emp');
+  bindThrow('tPebble', 'pebble');
 
   document.getElementById('btnPause').addEventListener('click', () => { Input.pressed.pause = true; });
 }
@@ -192,6 +204,15 @@ export function updateInput() {
     if (edge(1)) Input.pressed.stand = true;
     if (edge(2)) Input.pressed.action = true;
     if (edge(9)) Input.pressed.pause = true;
+    // Gâchette gauche = caillou, bouton L1 = repérage
+    const lt = p.buttons[6] ? p.buttons[6].value : 0;
+    Input._padScout = btn(4);
+    const rx2 = p.axes[2] ?? 0, ry2 = p.axes[3] ?? 0;
+    if (lt > 0.4) {
+      Input._padPebble = true;
+      if (Math.hypot(rx2, ry2) > 0.3) { const l = Math.hypot(rx2, ry2); Input.aim.dx = rx2 / l; Input.aim.dy = ry2 / l; Input.aim.power = Math.min(1, l); }
+    } else if (Input._padPebble) { Input._padPebble = false; Input.pressed.throw = true; }
+
     // Gâchette droite = visée IEM au stick droit
     const rt = p.buttons[7] ? p.buttons[7].value : 0;
     const rx = p.axes[2] ?? 0, ry = p.axes[3] ?? 0;
@@ -203,8 +224,19 @@ export function updateInput() {
 
   if (Input._touchThrowRequested) { Input._touchThrowRequested = false; Input.pressed.throw = true; }
 
-  // État de visée agrégé
-  Input.aim.active = !!(Input._mouseAim || Input._keys.has('KeyF') || Input._touchAimHold || Input._padAim);
+  // État de visée agrégé — le type de lancer suit la source
+  const keyEmp = Input._keys.has('KeyF'), keyPebble = Input._keys.has('KeyG');
+  if (!Input.usingTouch) {
+    if (Input._mouseAim || keyEmp) Input.aimKind = 'emp';
+    else if (Input._mousePebble || keyPebble) Input.aimKind = 'pebble';
+    else if (Input._padAim) Input.aimKind = 'emp';
+    else if (Input._padPebble) Input.aimKind = 'pebble';
+  }
+  Input.aim.active = !!(Input._mouseAim || Input._mousePebble || keyEmp || keyPebble ||
+    Input._touchAimHold || Input._padAim || Input._padPebble);
+
+  // Repérage : Tab ou V au clavier, gâchette gauche à la manette
+  if (!Input.usingTouch) Input.scout = Input._keys.has('Tab') || Input._keys.has('KeyV') || !!Input._padScout;
 }
 
 /** Direction de visée en coordonnées écran (utilisée par la caméra du jeu). */
